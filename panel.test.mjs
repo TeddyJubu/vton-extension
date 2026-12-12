@@ -146,6 +146,7 @@ async function saveTestKeys(
 
 test("strict MV3 panel: save, reopen, apply, confirm, compare and undo", async (t) => {
   const { page, errors, network } = await openPanel(t, 360, 760);
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const evidence = resolve(".wxt/vton-polish-evidence");
   mkdirSync(evidence, { recursive: true });
   const testKey = "test-only-fal-key";
@@ -539,6 +540,29 @@ test("folder floats photos, respects reduced motion and restores focus on Escape
   await toggle.press("Enter");
   await page.getByLabel("Remove item 1").click();
   await page.getByText("Add or drop an image into My packet.").waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test("upload icon retains its light surface during and after hover", async (t) => {
+  const { page, errors } = await openPanel(t);
+  const orb = page.locator(".upload-orb");
+  await page.mouse.move(0, 0);
+  await orb.waitFor();
+  const { x, y } = await orb.boundingBox();
+  const capture = () => page.screenshot({
+    animations: "disabled",
+    clip: { x: x + 10, y: y + 10, width: 38, height: 38 },
+  });
+  const initial = await capture();
+  for (let pass = 0; pass < 2; pass++) {
+    await orb.hover();
+    await page.waitForTimeout(500);
+    const hovered = await capture();
+    await page.mouse.move(0, 0);
+    const restored = await capture();
+    assert.ok(restored.equals(initial), "Hover permanently changed the upload icon");
+    assert.ok(hovered.equals(initial), "Hover replaced the upload surface");
+  }
   assert.deepEqual(errors, []);
 });
 

@@ -339,27 +339,6 @@ main:has(.packet[data-open="true"]) .canvas {
   stroke-width: 1.8;
 }
 
-.upload-orb-canvas {
-  position: absolute;
-  z-index: 1;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-
-.upload-orb[data-rendered="true"] {
-  border-color: transparent;
-  background: transparent;
-  box-shadow:
-    inset 0 1px 2px #fff,
-    0 10px 23px #458ef636;
-}
-
-.upload-orb[data-rendered="true"]::before {
-  display: none;
-}
-
 .photo {
   position: absolute;
   inset: 0;
