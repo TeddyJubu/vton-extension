@@ -67,7 +67,6 @@ Regenerate OpenUI specs after component schema changes:
 
 ```sh
 npx openui generate src/library.tsx --export studio -o src/studio.txt
-npx openui generate src/library.tsx --export placement -o server/placement.txt
 npx openui generate src/library.tsx --export inventory -o src/inventory.txt
 ```
 

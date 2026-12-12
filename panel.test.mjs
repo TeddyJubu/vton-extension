@@ -3,29 +3,6 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
-import {
-  stylistInferenceAdapter,
-  tryOnRendererAdapter,
-} from "./server/providers.mjs";
-
-test("placement drives the edit and rejects unexpected programs", async (t) => {
-  const modes = ["Seat", "Wear", "Place", "Carry", "Unexpected"];
-  t.mock.method(globalThis, "fetch", async (_, options) => {
-    const body = JSON.parse(options.body);
-    const instruction = body.contents[0].parts[0].text;
-    const part = body.generationConfig.responseModalities
-      ? { inlineData: { mimeType: "image/png", data: "YQ==" } }
-      : { text: `root = Placement("${modes.shift()}")` };
-    if (part.inlineData) assert.match(instruction, /Seat the main person/);
-    return Response.json({ candidates: [{ content: { parts: [part] } }] });
-  });
-  const images = ["data:image/jpeg;base64,YQ==", "data:image/jpeg;base64,Yg=="];
-  const seat = await stylistInferenceAdapter(images);
-  assert.match(await tryOnRendererAdapter(images, seat), /^data:image\/png/);
-  for (const mode of ["Wear", "Place", "Carry"])
-    assert.equal(await stylistInferenceAdapter(images), mode);
-  await assert.rejects(stylistInferenceAdapter(images), /placement/);
-});
 
 async function openPanel(t, width = 360, height = 820) {
   const path = resolve(".output/chrome-mv3");
