@@ -1,5 +1,7 @@
 @layer ui-sdk;
 @import "tailwindcss";
+/* Arc uses CSS modules; scanning it only adds unused utilities here. */
+@source not "../../src/components/arc";
 @import "@fontsource-variable/geist/index.css";
 
 :root {
