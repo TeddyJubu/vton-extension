@@ -61,6 +61,7 @@ import { outfitColor } from "./folderColor";
 import { CommentEditor, CommentHistory } from "./CommentEditor";
 import { PaperConfetti } from "./PaperConfetti";
 import { Toaster, toast } from "../../src/components/ui/toaster";
+import { CardSwap } from "../../src/components/ui/card-swap";
 
 const agent = createAgent({
   allow: (step) => !step.confirm && step.action === "setPressed",
@@ -71,6 +72,8 @@ const history = createHistory(agent, {
 });
 const layout =
   "root = Studio([canvas, packet])\ncanvas = Canvas()\npacket = Packet()";
+const MAX_GENERATIONS = 6;
+type Generation = { id: number; src: string; at: number };
 function KeyField({
   provider,
   title,
@@ -186,6 +189,7 @@ function App() {
   const [selected, setSelected] = useState<Item[]>([]);
   const charge = `Send the model and ${selected.length} item${selected.length === 1 ? "" : "s"} to Muse (if configured) and fal.ai for one edit. Charges may apply, even if canceled.`;
   const [inspected, setInspected] = useState<Item>();
+  const [generations, setGenerations] = useState<Generation[]>([]);
   const [ui, setUi] = useState("");
   const [compared, setCompared] = useState(false);
   const controller = useRef<AbortController | null>(null);
@@ -193,6 +197,7 @@ function App() {
   const itemInput = useRef<HTMLInputElement>(null);
   const pendingClick = useRef<number | undefined>(undefined);
   const revision = useRef(0);
+  const generationId = useRef(0);
 
   function cancelPendingClick() {
     if (pendingClick.current !== undefined) {
@@ -235,6 +240,7 @@ function App() {
     setThreads([]);
     setShowComments(false);
     history.clear();
+    setGenerations([]);
     setResult("");
     setPreview(false);
     if (!src) setAccent(undefined);
@@ -292,6 +298,18 @@ function App() {
       );
     setError(undefined);
     setSelected((current) => [...current, item]);
+  }
+  function restoreGeneration(index: number) {
+    const generation = generations[index];
+    if (!generation || controller.current) return;
+    cancelPendingClick();
+    setResult(generation.src);
+    setPreview(true);
+    setCompared(true);
+    toast.info(
+      "Restored that edit",
+      "Compare it with the model or download it.",
+    );
   }
   function deselect(id: string) {
     setSelected((current) => current.filter((entry) => entry.id !== id));
@@ -362,6 +380,12 @@ function App() {
         setCommentPhoto(undefined);
         setSelected([]);
       });
+      setGenerations((current) =>
+        [
+          ...current,
+          { id: ++generationId.current, src: image, at: Date.now() },
+        ].slice(-MAX_GENERATIONS),
+      );
       toast.success(
         comment ? "Edit applied" : "Scene rendered",
         comment ? undefined : "View the edit, compare, or download it.",
@@ -576,6 +600,33 @@ function App() {
           <Download />
         </a>
       </div>
+      {generations.length > 0 && !ui && !selected.length && !commentPhoto && (
+        <section className="generation-history" aria-label="Recent edits">
+          <div className="row">
+            <h2>Recent edits</h2>
+            <small>
+              Latest {MAX_GENERATIONS} kept · this session only
+            </small>
+          </div>
+          <CardSwap
+            ariaLabel="Recent edits"
+            theme="light"
+            width={176}
+            height={228}
+            cardDistance={26}
+            verticalDistance={34}
+            depth={70}
+            visibleCards={3}
+            delay={5000}
+            autoplay={generations.length > 1}
+            items={generations.map((generation, index) => ({
+              title: `Edit ${index + 1} · ${new Date(generation.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`,
+              image: generation.src,
+            }))}
+            onCardClick={restoreGeneration}
+          />
+        </section>
+      )}
       {showComments &&
         !selected.length &&
         (commentPhoto || threads.length > 0) && (

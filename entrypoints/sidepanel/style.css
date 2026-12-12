@@ -1981,3 +1981,21 @@ aside button {
     transition-duration: 0.01ms !important;
   }
 }
+
+.generation-history {
+  margin-top: 14px;
+}
+
+.generation-history > .row {
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.generation-history small {
+  color: var(--muted, #71717a);
+  font-size: 11px;
+}
+
+.generation-history .card-swap {
+  margin-top: 6px;
+}
