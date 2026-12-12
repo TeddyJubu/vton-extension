@@ -415,19 +415,45 @@ export function serializeBlueprintToOpenUI(
   return lines.join("\n");
 }
 
+/** Canonical vertical order for a narrow 360px side panel so stage actions sit directly under ModelStage. */
+const MODULE_ORDER: Record<ModuleKind, number> = {
+  StudioTheme: 10,
+  GuidanceNote: 20,
+  ModelStage: 30,
+  TryOnComposer: 40,
+  BeforeAfterStudio: 50,
+  CommentPinStudio: 60,
+  PacketWardrobe: 70,
+  OutfitExtractor: 80,
+  RecentEditsDeck: 90,
+  ThemeStudio: 100,
+  SetupChecklist: 110,
+  StyleMetrics: 120,
+  ChoiceCards: 130,
+  StylingNotes: 140,
+  ApiKeysCard: 150,
+};
+
+export function orderWorkspaceModules(
+  modules: WorkspaceModule[],
+): WorkspaceModule[] {
+  return [...modules].sort(
+    (a, b) => (MODULE_ORDER[a.kind] ?? 999) - (MODULE_ORDER[b.kind] ?? 999),
+  );
+}
+
 function upsertModule(
   modules: WorkspaceModule[],
   next: WorkspaceModule,
-  position: "top" | "end" = "end",
 ): { modules: WorkspaceModule[]; added: boolean } {
   const existingIdx = modules.findIndex((m) => m.kind === next.kind);
   if (existingIdx !== -1) {
     const copy = [...modules];
     copy[existingIdx] = next;
-    return { modules: copy, added: false };
+    return { modules: orderWorkspaceModules(copy), added: false };
   }
   return {
-    modules: position === "top" ? [next, ...modules] : [...modules, next],
+    modules: orderWorkspaceModules([...modules, next]),
     added: true,
   };
 }
@@ -479,8 +505,8 @@ export function composeWorkspaceTurn(
   const steps: string[] = ["Interpreting your workspace preference"];
   const replies: string[] = [];
 
-  const addMod = (mod: WorkspaceModule, pos: "top" | "end" = "end") => {
-    const res = upsertModule(modules, mod, pos);
+  const addMod = (mod: WorkspaceModule) => {
+    const res = upsertModule(modules, mod);
     modules = res.modules;
     if (res.added) added.push(mod.kind);
   };
@@ -550,18 +576,15 @@ export function composeWorkspaceTurn(
     steps.push(
       `Painting palette: ${themeUpdate.label ?? themeUpdate.accent} (${themeUpdate.mode})`,
     );
-    addMod(
-      {
-        id: "studioTheme",
-        kind: "StudioTheme",
-        mode: themeUpdate.mode,
-        accent: themeUpdate.accent,
-        customHex: themeUpdate.customHex,
-        label: themeUpdate.label,
-        matchOutfit: themeUpdate.matchOutfit,
-      },
-      "top",
-    );
+    addMod({
+      id: "studioTheme",
+      kind: "StudioTheme",
+      mode: themeUpdate.mode,
+      accent: themeUpdate.accent,
+      customHex: themeUpdate.customHex,
+      label: themeUpdate.label,
+      matchOutfit: themeUpdate.matchOutfit,
+    });
     if (!current) {
       title = "Studio Palette";
       subtitle = "Painted to your preference";

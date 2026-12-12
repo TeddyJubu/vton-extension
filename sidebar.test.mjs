@@ -188,6 +188,19 @@ test("progressive OpenUI flow: virtual try-on -> full-body upload -> wardrobe pa
   const renderBtn = page.getByRole("button", { name: "Render scene" });
   await renderBtn.waitFor();
 
+  // Verify TryOnComposer (Render scene) sits directly below ModelStage and ABOVE PacketWardrobe
+  const stageOrder = await page.evaluate(() => {
+    const stage = document.querySelector(".workspace");
+    const composer = document.querySelector(".scene-selection");
+    const packet = document.querySelector(".packet");
+    if (!stage || !composer || !packet) return false;
+    return (
+      Boolean(stage.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+      Boolean(composer.compareDocumentPosition(packet) & Node.DOCUMENT_POSITION_FOLLOWING)
+    );
+  });
+  assert.equal(stageOrder, true);
+
   await page.route("https://fal.run/**", async (route) => {
     await route.fulfill({
       contentType: "application/json",
@@ -198,8 +211,19 @@ test("progressive OpenUI flow: virtual try-on -> full-body upload -> wardrobe pa
   await renderBtn.click();
   await page.getByAltText("Edited scene").waitFor();
 
-  // BeforeAfterStudio automatically composed with Arc ImageCompare + UI-SDK Show edit & Undo edit
+  // BeforeAfterStudio automatically composed directly below ModelStage (above PacketWardrobe)
   await page.getByRole("heading", { name: "Before & After" }).waitFor();
+  const compareOrder = await page.evaluate(() => {
+    const stage = document.querySelector(".workspace");
+    const compare = document.querySelector(".compare-module");
+    const packet = document.querySelector(".packet");
+    if (!stage || !compare || !packet) return false;
+    return (
+      Boolean(stage.compareDocumentPosition(compare) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+      Boolean(compare.compareDocumentPosition(packet) & Node.DOCUMENT_POSITION_FOLLOWING)
+    );
+  });
+  assert.equal(compareOrder, true);
   const evidence = resolve(".wxt/vton-polish-evidence");
   mkdirSync(evidence, { recursive: true });
   await page.screenshot({ path: resolve(evidence, "sidebar-tryon-compare-380.png") });

@@ -46,6 +46,7 @@ import { Toaster, toast } from "../../src/components/ui/toaster";
 import {
   composeWithMuseLLM,
   composeWorkspaceTurn,
+  orderWorkspaceModules,
   serializeBlueprintToOpenUI,
   STARTER_SUGGESTIONS,
   type LiveStudioState,
@@ -164,7 +165,7 @@ function ensureBlueprintModule(
   if (exists) return current;
   return {
     ...current,
-    modules: [...current.modules, mod],
+    modules: orderWorkspaceModules([...current.modules, mod]),
   };
 }
 
@@ -615,6 +616,9 @@ function App() {
     controller.current = job;
     const stale = () => job.signal.aborted || controller.current !== job;
     setUi('root = Placement("Analyze")');
+    document
+      .querySelector(".workspace")
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
     try {
       const base = comment
         ? visiblePhoto
