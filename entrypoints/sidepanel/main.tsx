@@ -60,6 +60,7 @@ import FolderFloat from "./FolderFloat";
 import { outfitColor } from "./folderColor";
 import { CommentEditor, CommentHistory } from "./CommentEditor";
 import { PaperConfetti } from "./PaperConfetti";
+import { Toaster, toast } from "../../src/components/ui/toaster";
 
 const agent = createAgent({
   allow: (step) => !step.confirm && step.action === "setPressed",
@@ -250,6 +251,7 @@ function App() {
       } else {
         await save(src);
         setItems(await collection());
+        toast.success("Added to My packet");
       }
     } catch (e) {
       if (!isModel || version === revision.current) {
@@ -360,6 +362,10 @@ function App() {
         setCommentPhoto(undefined);
         setSelected([]);
       });
+      toast.success(
+        comment ? "Edit applied" : "Scene rendered",
+        comment ? undefined : "View the edit, compare, or download it.",
+      );
       history.clear();
       const control = agent.snapshot().find((c) => c.label === "Show edit");
       const staged = await stageChanges(agent, [
@@ -715,7 +721,16 @@ function App() {
                     deselect(item.id);
                     return collection();
                   })
-                  .then(setItems)
+                  .then((next) => {
+                    setItems(next);
+                    toast({
+                      title: "Removed from My packet",
+                      actionLabel: "Undo",
+                      onAction: () => {
+                        void save(item.src).then(collection).then(setItems);
+                      },
+                    });
+                  })
                   .catch(setError);
               }}
             >
@@ -865,6 +880,7 @@ function App() {
       {celebration > 0 && (
         <PaperConfetti key={celebration} onFinish={finishCelebration} />
       )}
+      <Toaster />
       {inspected && (
         <Inspector
           key={inspected.id}
