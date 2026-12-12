@@ -15,9 +15,11 @@ Open `chrome://extensions`, turn on Developer mode, choose **Load unpacked**, an
 
 ## Use the fitting room
 
-1. Add product images by dragging them into **My packet** or right-clicking an image and choosing **Save to VTON packet**. Add a model photo by dropping it on the stage, uploading it, or right-clicking a web image and choosing **Use as VTON model**.
+The floating bar stays in view while you scroll. **Studio** lists the main actions (**Model**, **Packet item**, **Comment** and **Recent edits**) and says why any of them is unavailable. **Packet** opens your saved items, and **Settings** holds your API keys.
+
+1. Add product images by dragging them into **My packet** or right-clicking an image and choosing **Save to VTON packet**. Add a model photo by dropping it on the stage, uploading it, or right-clicking a web image and choosing **Use as VTON model**. The model photo must show a person with a clear face; clothes and objects on their own are refused. This is checked on your device.
 2. Open **My packet**. Click or drag up to nine different packet items onto the model. Remove a selection with its × or clear the selection with **Cancel**. Only **Render scene** sends the model and selected items for a single edit. Compare the result with the original or download it before closing the panel.
-3. Double-click a packet thumbnail, or use its keyboard- and touch-accessible expand button, to open a full-width preview. A preview or save never contacts a provider. **Extract objects** sends the selected original photo to Muse (Meta) once to identify visible products. It does not create separate images.
+3. Double-click a packet thumbnail, or use its keyboard- and touch-accessible expand button, to open a full-width preview. A preview or save never contacts a provider. If the photo shows a person from head to feet, **Add as model** puts it on the stage and starts fresh, as **Replace** does. The photo also stays in My packet. This check runs on your device with a bundled pose model (MoveNet Lightning, Apache 2.0, in `public/pose`). **Extract objects** sends the selected original photo to Muse (Meta) once to identify visible products. It does not create separate images.
 4. Review the inventory and estimated details. Use **Select all** or **Clear selection** to adjust the checked pieces. The footer shows the exact number of fal.ai edits that could be billed. **Generate N images** is the explicit confirmation; each selected object is processed in its own sequential request. **Stop** aborts the current request and prevents queued requests; completed images remain available. A request already submitted may still finish and incur a charge. Closing the dialog discards unsaved images.
 5. Dragging a checked generated piece into **My packet** saves the whole checked group; dragging an unchecked generated piece saves only that image. You can also use the keyboard-accessible **Save selected** button. Saved pieces are removed from the selection. The original packet photo stays unchanged.
 6. In **Settings**, save your own keys. Object identification requires both a Meta Model API key and a fal.ai API key. For ordinary try-on rendering, fal.ai is required and Meta is optional; without Meta, VTON uses its fixed styling instruction.
@@ -58,6 +60,8 @@ node ../.agents/skills/vton-openui-uisdk-showcase/scripts/audit-stack-invariants
 ```
 
 Playwright tests use an isolated Chromium profile, strict UI-SDK mode, synthetic images and mocked HTTP requests. They make no live AI calls, use no personal photos or keys, and run no paid services. Screenshots captured by the polish regression flow are temporary files in `.wxt/vton-polish-evidence/`.
+
+The logo source is `src/logo.svg`. Re-export `public/icon/*.png` if you change it; the 128px icon has 16px of padding, as the Chrome Web Store asks.
 
 Regenerate OpenUI specs after component schema changes:
 

@@ -16,16 +16,20 @@ import {
   PackageOpen,
   Plus,
   Sparkles,
+  UserRound,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { Button } from "../../src/components/ui/button";
 import { HalftoneGlassSquircle } from "../../src/components/ui/image-generation-loader";
+import { plural } from "../../src/format";
 import { InventorySlots, inventory } from "../../src/library";
+import { findPerson, type Person } from "../../src/person";
 import { identify, isolate, type Piece } from "../../src/render";
 import type { Item } from "../../src/images";
 
 const inventoryMime = "application/x-vton-inventory-rows";
+const stopped = "Stopped. Completed images are still available to save.";
 
 type Row = {
   piece: Piece;
@@ -39,6 +43,7 @@ type InspectorProps = {
   onClose: () => void;
   onSave: (sources: string[]) => Promise<void>;
   onSettings: () => void;
+  onUseAsModel: () => void;
 };
 
 export function Inspector({
@@ -46,20 +51,23 @@ export function Inspector({
   onClose,
   onSave,
   onSettings,
+  onUseAsModel,
 }: InspectorProps) {
   const [rows, setRows] = useState<Row[]>([]);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [phase, setPhase] = useState<
     "preview" | "identifying" | "review" | "generating" | "results"
   >("preview");
+  // Undefined until the on-device check finishes.
+  const [person, setPerson] = useState<Person>();
   const [error, setError] = useState("");
   const [progress, setProgress] = useState("");
   const [saveStatus, setSaveStatus] = useState("");
   const [saving, setSaving] = useState(false);
-  const [jobActive, setJobActive] = useState(false);
+  // Number of image edits in the running job; 0 when idle.
+  const [jobCount, setJobCount] = useState(0);
+  const jobActive = jobCount > 0;
   const operation = useRef<AbortController | undefined>(undefined);
-  const operationLock = useRef(false);
-  const jobCount = useRef(0);
   const saveLock = useRef(false);
   const alive = useRef(true);
   const response = useMemo(
@@ -75,14 +83,22 @@ export function Inspector({
     [],
   );
 
+  useEffect(() => {
+    const check = new AbortController();
+    findPerson(item.src, check.signal).then(setPerson, (cause) => {
+      if (!check.signal.aborted)
+        console.warn("Could not check the photo for a person.", cause);
+    });
+    return () => check.abort();
+  }, [item.src]);
+
   function close() {
     operation.current?.abort();
     onClose();
   }
 
   async function identifyPieces() {
-    if (operationLock.current) return;
-    operationLock.current = true;
+    if (operation.current) return;
     const job = new AbortController();
     operation.current = job;
     setPhase("identifying");
@@ -110,38 +126,36 @@ export function Inspector({
         setPhase("preview");
       }
     } finally {
-      if (operation.current === job) {
-        operation.current = undefined;
-        operationLock.current = false;
-      }
+      if (operation.current === job) operation.current = undefined;
     }
   }
 
-  const missingSelected = rows.filter(
-    (row, index) => selected.has(index) && !row.src,
-  );
-  const savableSelected = rows
+  const unsaved = rows
     .map((row, index) => ({ row, index }))
-    .filter(({ row, index }) => selected.has(index) && row.src && !row.saved);
-  const selectableIndices = rows
-    .map((row, index) => (!row.saved ? index : -1))
-    .filter((index) => index >= 0);
+    .filter(({ row }) => !row.saved);
+  const unsavedSelected = unsaved.filter(({ index }) => selected.has(index));
+  const missingSelected = unsavedSelected.filter(({ row }) => !row.src);
+  const savableIndices = unsavedSelected
+    .filter(({ row }) => row.src)
+    .map(({ index }) => index);
+  const selectableIndices = unsaved.map(({ index }) => index);
   const allSelected =
     selectableIndices.length > 0 &&
     selectableIndices.every((index) => selected.has(index));
 
+  const updateRow = (index: number, change: Partial<Row>) =>
+    setRows((current) =>
+      current.map((row, rowIndex) =>
+        rowIndex === index ? { ...row, ...change } : row,
+      ),
+    );
+
   async function generateMissing() {
-    if (operationLock.current || !missingSelected.length) return;
-    operationLock.current = true;
+    if (operation.current || !missingSelected.length) return;
     const job = new AbortController();
     operation.current = job;
-    const queue = rows
-      .map((row, index) => ({ row, index }))
-      .filter(
-        ({ row, index }) => selected.has(index) && !row.src && !row.saved,
-      );
-    jobCount.current = queue.length;
-    setJobActive(true);
+    const queue = missingSelected;
+    setJobCount(queue.length);
     setPhase("generating");
     setError("");
     setSaveStatus("");
@@ -152,27 +166,15 @@ export function Inspector({
         setProgress(
           `Creating ${completed + 1} of ${queue.length}: ${row.piece.name}`,
         );
-        setRows((current) =>
-          current.map((entry, entryIndex) =>
-            entryIndex === index ? { ...entry, status: "working" } : entry,
-          ),
-        );
+        updateRow(index, { status: "working" });
         try {
           const src = await isolate(item.src, row.piece, job.signal);
           if (job.signal.aborted || !alive.current) break;
-          setRows((current) =>
-            current.map((entry, entryIndex) =>
-              entryIndex === index ? { ...entry, src, status: "ready" } : entry,
-            ),
-          );
+          updateRow(index, { src, status: "ready" });
         } catch (cause) {
           if (job.signal.aborted) break;
           if (alive.current) {
-            setRows((current) =>
-              current.map((entry, entryIndex) =>
-                entryIndex === index ? { ...entry, status: "failed" } : entry,
-              ),
-            );
+            updateRow(index, { status: "failed" });
             setError(
               cause instanceof Error
                 ? `${row.piece.name}: ${cause.message}`
@@ -184,23 +186,18 @@ export function Inspector({
       }
       if (alive.current && !job.signal.aborted) {
         setProgress(
-          completed
-            ? `${completed} image${completed === 1 ? "" : "s"} processed.`
-            : "",
+          completed ? `${plural(completed, "image")} processed.` : "",
         );
         setPhase("results");
       }
     } finally {
       if (operation.current === job) {
         operation.current = undefined;
-        operationLock.current = false;
         if (alive.current) {
-          setJobActive(false);
+          setJobCount(0);
           if (job.signal.aborted) {
             setPhase("results");
-            setProgress(
-              "Stopped. Completed images are still available to save.",
-            );
+            setProgress(stopped);
           }
         }
       }
@@ -216,7 +213,7 @@ export function Inspector({
         row.status === "working" ? { ...row, status: "waiting" } : row,
       ),
     );
-    setProgress("Stopped. Completed images are still available to save.");
+    setProgress(stopped);
     setPhase("results");
   }
 
@@ -246,9 +243,7 @@ export function Inspector({
         for (const index of savedIndices) next.delete(index);
         return next;
       });
-      setSaveStatus(
-        `Saved ${ready.length} image${ready.length === 1 ? "" : "s"} to My packet.`,
-      );
+      setSaveStatus(`Saved ${plural(ready.length, "image")} to My packet.`);
     } catch {
       if (alive.current) setError("Could not save to My packet. Try again.");
     } finally {
@@ -273,13 +268,14 @@ export function Inspector({
   }
 
   const generationCount = missingSelected.length;
-  const disclosedCount = jobActive ? jobCount.current : generationCount;
+  const disclosedCount = jobActive ? jobCount : generationCount;
   const reviewing =
     phase === "review" || phase === "generating" || phase === "results";
-  const billingSummary = `Potential fal.ai charges: ${disclosedCount} image edit${disclosedCount === 1 ? "" : "s"}`;
+  const billingSummary = `Potential fal.ai charges: ${plural(disclosedCount, "image edit")}`;
   const billingDetails =
     "Each edit sends the photo to fal.ai once. Hidden details are estimated. Stop prevents future requests, but the current edit may still be billed.";
-  const hasUnsavedImages = rows.some((row) => row.src && !row.saved);
+  const hasUnsavedImages = unsaved.some(({ row }) => row.src);
+  const hasFailed = rows.some((row) => row.status === "failed");
 
   function renderPiece(index: number) {
     const row = rows[index];
@@ -295,17 +291,7 @@ export function Inspector({
             event.preventDefault();
             return;
           }
-          const indices = selected.has(index)
-            ? rows
-                .map((candidate, candidateIndex) =>
-                  selected.has(candidateIndex) &&
-                  candidate.src &&
-                  !candidate.saved
-                    ? candidateIndex
-                    : -1,
-                )
-                .filter((candidateIndex) => candidateIndex >= 0)
-            : [index];
+          const indices = selected.has(index) ? savableIndices : [index];
           event.dataTransfer.setData(inventoryMime, JSON.stringify(indices));
           event.dataTransfer.effectAllowed = "copy";
         }}
@@ -421,8 +407,14 @@ export function Inspector({
 
         {phase === "preview" && (
           <div className="inspector-preview">
-            <div className="inspector-photo-frame">
+            <div className="inspector-photo-frame" data-person={person}>
               <img src={item.src} alt="Enlarged packet item" />
+              {person === "full" && (
+                <Button className="add-model" onClick={onUseAsModel}>
+                  <UserRound aria-hidden="true" />
+                  Add as model
+                </Button>
+              )}
             </div>
             <div className="inspector-intro">
               <p className="privacy-note">
@@ -464,7 +456,7 @@ export function Inspector({
                 <div className="inventory-counts">
                   <h2>
                     {rows.length
-                      ? `${rows.length} piece${rows.length === 1 ? "" : "s"}`
+                      ? plural(rows.length, "piece")
                       : "No products found"}
                   </h2>
                   <span className="selection-count" aria-live="polite">
@@ -507,9 +499,7 @@ export function Inspector({
                 >
                   <HalftoneGlassSquircle
                     className="piece-loader"
-                    size="sm"
                     dotScale={7}
-                    aria-hidden="true"
                   />
                   {progress}
                 </div>
@@ -581,19 +571,15 @@ export function Inspector({
                   </Button>
                 ) : !jobActive && generationCount > 0 ? (
                   <Button
-                    key={
-                      rows.some((row) => row.status === "failed")
-                        ? "retry-images"
-                        : "generate-images"
-                    }
+                    key={hasFailed ? "retry-images" : "generate-images"}
                     className="primary"
                     data-agent-confirm={`${billingSummary}. ${billingDetails}`}
                     onClick={generateMissing}
                   >
                     <Sparkles aria-hidden="true" />
-                    {rows.some((row) => row.status === "failed")
-                      ? `Retry ${generationCount} missing image${generationCount === 1 ? "" : "s"}`
-                      : `Generate ${generationCount} image${generationCount === 1 ? "" : "s"}`}
+                    {hasFailed
+                      ? `Retry ${plural(generationCount, "missing image")}`
+                      : `Generate ${plural(generationCount, "image")}`}
                   </Button>
                 ) : null}
                 {hasUnsavedImages && (
@@ -603,14 +589,12 @@ export function Inspector({
                     </span>
                     <Button
                       className="save-selected"
-                      disabled={!savableSelected.length || saving}
-                      onClick={() =>
-                        saveIndices(savableSelected.map(({ index }) => index))
-                      }
+                      disabled={!savableIndices.length || saving}
+                      onClick={() => saveIndices(savableIndices)}
                     >
                       {saving
                         ? "Saving…"
-                        : `Save selected · ${savableSelected.length}`}
+                        : `Save selected · ${savableIndices.length}`}
                     </Button>
                   </>
                 )}

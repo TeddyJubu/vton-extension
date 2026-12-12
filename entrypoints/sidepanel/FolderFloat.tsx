@@ -1,5 +1,4 @@
 import { Toggle } from "@ui-sdk/react/toggle";
-import Matter from "matter-js";
 import {
   useEffect,
   useRef,
@@ -7,67 +6,10 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
+import { plural } from "../../src/format";
 import type { Item } from "../../src/images";
 import { dominantColor, mostCommon } from "./folderColor";
 import "./FolderFloat.css";
-
-const { Bodies, Body, Composite, Engine } = Matter;
-
-// Keep native drag-and-drop in charge of the pointer. Spring each photo
-// toward its layout slot so collisions can't push controls out of reach.
-function floatPhotos(tray: HTMLDivElement) {
-  const cards = Array.from(tray.querySelectorAll<HTMLElement>(".card"));
-  const folder = tray.closest(".folder-float") ?? tray;
-  const engine = Engine.create({ gravity: { x: 0, y: 0 } });
-  const slots = cards.map((card, i) => {
-    const x = card.offsetLeft + card.offsetWidth / 2;
-    const y = card.offsetTop + card.offsetHeight / 2;
-    const body = Bodies.rectangle(
-      x,
-      y,
-      card.offsetWidth + 4,
-      card.offsetHeight + 4,
-      {
-        inertia: Infinity,
-        frictionAir: 0.1,
-        restitution: 0.55,
-      },
-    );
-    return { card, x, y, body, phase: i * 2.4 };
-  });
-  Composite.add(
-    engine.world,
-    slots.map(({ body }) => body),
-  );
-  let frame = 0;
-  let last = performance.now();
-  function tick(now: number) {
-    const dt = Math.min(1000 / 60, now - last);
-    last = now;
-    if (!folder.matches(":hover") && !tray.matches(":focus-within")) {
-      const t = now / 1000;
-      for (const { x, y, body, phase } of slots) {
-        const k = body.mass * 0.000018;
-        Body.applyForce(body, body.position, {
-          x: (x - body.position.x + 5 * Math.sin(t * 0.9 + phase)) * k,
-          y: (y - body.position.y + 5 * Math.cos(t * 1.3 + phase)) * k,
-        });
-      }
-      Engine.update(engine, dt);
-      for (const { card, body, x, y } of slots) {
-        card.style.translate = `${(body.position.x - x).toFixed(1)}px ${(body.position.y - y).toFixed(1)}px`;
-      }
-    }
-    frame = requestAnimationFrame(tick);
-  }
-  frame = requestAnimationFrame(tick);
-  return () => {
-    cancelAnimationFrame(frame);
-    Composite.clear(engine.world, false);
-    Engine.clear(engine);
-    for (const card of cards) card.style.removeProperty("translate");
-  };
-}
 
 type Props = {
   open: boolean;
@@ -119,19 +61,27 @@ export default function FolderFloat({
     const el = tray.current;
     if (!el || !open || !count) return;
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    // Load the physics engine while the opening animation plays.
+    const physics = import("./floatPhotos");
     let stop: (() => void) | undefined;
-    let timer: number;
-    const reset = () => {
+    let timer: number | undefined;
+    const halt = () => {
       clearTimeout(timer);
+      timer = undefined;
       stop?.();
       stop = undefined;
-      if (!motion.matches)
-        timer = window.setTimeout(
-          () => {
-            stop = floatPhotos(el);
-          },
-          520 + Math.min(count - 1, 5) * 45,
-        );
+    };
+    const reset = () => {
+      halt();
+      if (motion.matches) return;
+      const current = window.setTimeout(
+        async () => {
+          const { floatPhotos } = await physics;
+          if (timer === current) stop = floatPhotos(el);
+        },
+        520 + Math.min(count - 1, 5) * 45,
+      );
+      timer = current;
     };
     const observer = new ResizeObserver(reset);
     observer.observe(el);
@@ -139,8 +89,7 @@ export default function FolderFloat({
     return () => {
       observer.disconnect();
       motion.removeEventListener("change", reset);
-      clearTimeout(timer);
-      stop?.();
+      halt();
     };
   }, [open, count]);
 
@@ -176,9 +125,7 @@ export default function FolderFloat({
           <span>
             {open ? "Close packet" : count ? "Open packet" : "Drop items here"}
           </span>
-          <span className="folder-sub">
-            {count} {count === 1 ? "image" : "images"}
-          </span>
+          <span className="folder-sub">{plural(count, "image")}</span>
           {count > 0 && (
             <img
               className="folder-badge"

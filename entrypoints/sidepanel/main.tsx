@@ -4,20 +4,20 @@ import { createHistory, stageChanges } from "@ui-sdk/react/history";
 import { observe } from "@ui-sdk/react/observe";
 import { Toggle } from "@ui-sdk/react/toggle";
 import {
+  ChevronDown,
   Download,
-  Check,
   Columns2,
-  LockKeyhole,
   RefreshCw,
   Sparkles,
   Undo2,
   MessageSquarePlus,
   Expand,
   Plus,
-  Settings as SettingsIcon,
   X,
 } from "lucide-react";
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useRef,
@@ -30,6 +30,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { Button } from "../../src/components/ui/button";
 import { HalftoneGlassSquircle } from "../../src/components/ui/image-generation-loader";
+import { clockTime, plural } from "../../src/format";
 import {
   collection,
   dropped,
@@ -38,30 +39,43 @@ import {
   NeedsAccess,
   normalize,
   remove,
-  saveBatch,
   save,
   type Item,
 } from "../../src/images";
 import { placement, Slots, studio } from "../../src/library";
+import { findPerson } from "../../src/person";
 import {
+  MissingFalKey,
   maxSceneItems,
   editComment,
   type PhotoComment,
   type CommentTurn,
-  readKey,
-  saveKey,
-  removeKey,
   render,
 } from "../../src/render";
-import { Inspector } from "./Inspector";
+import { ApiSettings } from "./ApiSettings";
+import { StudioNav } from "./StudioNav";
 import UploadOrb from "./UploadOrb";
 import "./style.css";
 import FolderFloat from "./FolderFloat";
 import { outfitColor } from "./folderColor";
-import { CommentEditor, CommentHistory } from "./CommentEditor";
 import { PaperConfetti } from "./PaperConfetti";
 import { Toaster, toast } from "../../src/components/ui/toaster";
 import { CardSwap } from "../../src/components/ui/card-swap";
+
+// Load features on first use so the panel opens with less code to parse.
+const Inspector = lazy(() =>
+  import("./Inspector").then((module) => ({ default: module.Inspector })),
+);
+const CommentEditor = lazy(() =>
+  import("./CommentEditor").then((module) => ({
+    default: module.CommentEditor,
+  })),
+);
+const CommentHistory = lazy(() =>
+  import("./CommentEditor").then((module) => ({
+    default: module.CommentHistory,
+  })),
+);
 
 const agent = createAgent({
   allow: (step) => !step.confirm && step.action === "setPressed",
@@ -73,104 +87,14 @@ const history = createHistory(agent, {
 const layout =
   "root = Studio([canvas, packet])\ncanvas = Canvas()\npacket = Packet()";
 const MAX_GENERATIONS = 6;
+const reveal = (selector: string) =>
+  document.querySelector(selector)?.scrollIntoView({ block: "start" });
 type Generation = { id: number; src: string; at: number };
-function KeyField({
-  provider,
-  title,
-  description,
-  placeholder,
-  disabled,
-}: {
-  provider: "fal" | "muse";
-  title: string;
-  description: string;
-  placeholder: string;
-  disabled: boolean;
-}) {
-  const [saved, setSaved] = useState(false);
-  const [draft, setDraft] = useState("");
-  const [status, setStatus] = useState("");
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    readKey(provider).then(
-      (key) => setSaved(!!key),
-      () => setStatus("Could not read local storage."),
-    );
-  }, [provider]);
-  return (
-    <form
-      onSubmit={async (event) => {
-        event.preventDefault();
-        setBusy(true);
-        setStatus("");
-        try {
-          await saveKey(provider, draft);
-          setDraft("");
-          setSaved(true);
-          setStatus("Key saved locally. Not yet validated.");
-        } catch {
-          setStatus("Could not save. Enter a key without spaces.");
-        } finally {
-          setBusy(false);
-        }
-      }}
-    >
-      <label htmlFor={`${provider}-key`}>
-        {title}
-        {saved && (
-          <span className="stored-key">
-            <Check aria-hidden="true" /> Saved
-          </span>
-        )}
-      </label>
-      <p className="note">{description}</p>
-      <input
-        id={`${provider}-key`}
-        type="password"
-        data-agent-secret=""
-        autoComplete="off"
-        spellCheck={false}
-        value={draft}
-        placeholder={
-          saved ? "A key is saved. Enter a replacement." : placeholder
-        }
-        onChange={(event) => setDraft(event.target.value)}
-      />
-      <div className="row">
-        <Button type="submit" disabled={busy || !draft.trim() || disabled}>
-          Save key
-        </Button>
-        <Button
-          type="button"
-          disabled={busy || !saved || disabled}
-          onClick={async () => {
-            setBusy(true);
-            try {
-              await removeKey(provider);
-              setDraft("");
-              setSaved(false);
-              setStatus("Key removed from this browser.");
-            } catch {
-              setStatus("Could not remove the key. Try again.");
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          Remove key
-        </Button>
-      </div>
-      <p role="status">
-        {status || (saved ? "Key saved on this device" : "No API key saved")}
-      </p>
-    </form>
-  );
-}
-
 function App() {
   const [settings, setSettings] = useState(false);
   const [items, setItems] = useState<Item[]>([]);
   const [model, setModel] = useState("");
+  const [checking, setChecking] = useState(false);
   const [result, setResult] = useState("");
   const [celebration, setCelebration] = useState(0);
   const finishCelebration = useCallback(() => setCelebration(0), []);
@@ -187,10 +111,13 @@ function App() {
   const [accessModel, setAccessModel] = useState(false);
   const [target, setTarget] = useState("");
   const [selected, setSelected] = useState<Item[]>([]);
-  const charge = `Send the model and ${selected.length} item${selected.length === 1 ? "" : "s"} to Muse (if configured) and fal.ai for one edit. Charges may apply, even if canceled.`;
+  const charge = `Send the model and ${plural(selected.length, "item")} to Muse (if configured) and fal.ai for one edit. Charges may apply, even if canceled.`;
   const [inspected, setInspected] = useState<Item>();
   const [generations, setGenerations] = useState<Generation[]>([]);
+  const [showGenerations, setShowGenerations] = useState(false);
   const [ui, setUi] = useState("");
+  const showsGenerations =
+    generations.length > 0 && !ui && !selected.length && !commentPhoto;
   const [compared, setCompared] = useState(false);
   const controller = useRef<AbortController | null>(null);
   const modelInput = useRef<HTMLInputElement>(null);
@@ -237,6 +164,8 @@ function App() {
   function replace(src: string) {
     cancelPendingClick();
     cancel();
+    setChecking(false);
+    setError(undefined);
     setThreads([]);
     setShowComments(false);
     history.clear();
@@ -253,7 +182,18 @@ function App() {
     try {
       const src = await normalize(input);
       if (isModel) {
-        if (version === revision.current) replace(src);
+        if (version !== revision.current) return;
+        setChecking(true);
+        const person = await findPerson(src).catch((cause) => {
+          // A broken check must not lock people out of their own photos.
+          console.warn("Could not check the photo for a person.", cause);
+        });
+        if (version !== revision.current) return;
+        if (person === "none")
+          throw Error(
+            "No person found in that photo. Choose one where the model’s face is clear, or add clothes to My packet.",
+          );
+        replace(src);
       } else {
         await save(src);
         setItems(await collection());
@@ -261,6 +201,7 @@ function App() {
       }
     } catch (e) {
       if (!isModel || version === revision.current) {
+        if (isModel) setChecking(false);
         setAccessModel(isModel);
         setError(e as Error);
       }
@@ -284,6 +225,10 @@ function App() {
   function choose(item: Item) {
     cancelPendingClick();
     if (controller.current || inspected) return;
+    if (checking)
+      return setError(
+        Error("Still checking your model photo. Try again in a moment."),
+      );
     if (!model) return setError(Error("Add a model photo first."));
     if (commentPhoto)
       return setError(
@@ -336,6 +281,7 @@ function App() {
     cancelPendingClick();
     const job = new AbortController();
     controller.current = job;
+    const stale = () => job.signal.aborted || controller.current !== job;
     setUi('root = Placement("Analyze")');
     try {
       const base = comment
@@ -343,14 +289,14 @@ function App() {
         : preview && result
           ? await normalize(result)
           : model;
-      if (job.signal.aborted || controller.current !== job) return;
+      if (stale()) return;
       let image: string;
       if (comment) {
         const sent = Date.now();
         const index = thread ?? threads.length;
         const previous = threads[index] ?? [];
         const response = await editComment(base, comment, job.signal, previous);
-        if (job.signal.aborted || controller.current !== job) return;
+        if (stale()) return;
         const updated = [...threads];
         updated[index] = [
           ...previous,
@@ -365,12 +311,12 @@ function App() {
           base,
           selected.map((item) => item.src),
           (next) => {
-            if (!job.signal.aborted && controller.current === job) setUi(next);
+            if (!stale()) setUi(next);
           },
           job.signal,
         );
       }
-      if (job.signal.aborted || controller.current !== job) return;
+      if (stale()) return;
       // The agent can only stage a visible control. Commit the comparison first.
       flushSync(() => {
         setModel(base);
@@ -395,16 +341,12 @@ function App() {
       const staged = await stageChanges(agent, [
         { ref: control?.ref ?? "Show edit", key: "pressed", value: true },
       ]);
-      if (job.signal.aborted || controller.current !== job) return;
+      if (stale()) return;
       if (!staged.applied.length)
         throw Error("Preview unavailable. Choose View edit to see the result.");
     } catch (e) {
-      if (!job.signal.aborted && controller.current === job) {
-        if (
-          e instanceof Error &&
-          e.message === "Add your fal.ai API key in Settings first."
-        )
-          setSettings(true);
+      if (!stale()) {
+        if (e instanceof MissingFalKey) setSettings(true);
         setError(e as Error);
       }
     } finally {
@@ -450,9 +392,10 @@ function App() {
             <Button
               data-agent-hidden=""
               onClick={() => modelInput.current?.click()}
-              disabled={!!controller.current}
+              disabled={!!controller.current || checking}
             >
-              <RefreshCw aria-hidden="true" /> Replace
+              <RefreshCw aria-hidden="true" />{" "}
+              {checking ? "Checking…" : "Replace"}
             </Button>
             <Button
               data-agent-hidden=""
@@ -510,7 +453,9 @@ function App() {
               }}
             >
               <UploadOrb />
-              <span className="drop-title">Drop a model here</span>
+              <span className="drop-title" aria-live="polite">
+                {checking ? "Checking the photo…" : "Drop a model here"}
+              </span>
               <span className="drop-instruction">
                 or click to upload a photo
               </span>
@@ -521,10 +466,8 @@ function App() {
           <div className="processing">
             <HalftoneGlassSquircle
               className="scene-loader"
-              size="sm"
               dotScale={19}
               interactive
-              aria-hidden="true"
             />
             {commentPhoto ? (
               <strong role="status">Applying your comment…</strong>
@@ -600,31 +543,40 @@ function App() {
           <Download />
         </a>
       </div>
-      {generations.length > 0 && !ui && !selected.length && !commentPhoto && (
+      {showsGenerations && (
         <section className="generation-history" aria-label="Recent edits">
-          <div className="row">
-            <h2>Recent edits</h2>
-            <small>
-              Latest {MAX_GENERATIONS} kept · this session only
-            </small>
-          </div>
-          <CardSwap
-            ariaLabel="Recent edits"
-            theme="light"
-            width={176}
-            height={228}
-            cardDistance={26}
-            verticalDistance={34}
-            depth={70}
-            visibleCards={3}
-            delay={5000}
-            autoplay={generations.length > 1}
-            items={generations.map((generation, index) => ({
-              title: `Edit ${index + 1} · ${new Date(generation.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`,
-              image: generation.src,
-            }))}
-            onCardClick={restoreGeneration}
-          />
+          <h2>
+            <Button
+              className="generation-toggle"
+              aria-expanded={showGenerations}
+              onClick={() => setShowGenerations(!showGenerations)}
+            >
+              Recent edits <small>{generations.length}</small>
+              <ChevronDown aria-hidden="true" />
+            </Button>
+          </h2>
+          {showGenerations && (
+            <>
+              <small>Latest {MAX_GENERATIONS} kept · this session only</small>
+              <CardSwap
+                ariaLabel="Recent edits"
+                theme="light"
+                width={176}
+                height={228}
+                cardDistance={26}
+                verticalDistance={34}
+                depth={70}
+                visibleCards={3}
+                delay={5000}
+                autoplay={generations.length > 1}
+                items={generations.map((generation, index) => ({
+                  title: `Edit ${index + 1} · ${clockTime(generation.at)}`,
+                  image: generation.src,
+                }))}
+                onCardClick={restoreGeneration}
+              />
+            </>
+          )}
         </section>
       )}
       {showComments &&
@@ -641,32 +593,34 @@ function App() {
                 <X />
               </Button>
             </div>
-            <CommentHistory
-              threads={threads}
-              onReply={openComment}
-              busy={!!ui}
-            />
-            {commentPhoto ? (
-              <CommentEditor
-                key={thread ?? "new"}
-                initial={
-                  thread === undefined ? undefined : threads[thread]?.at(-1)
-                }
-                thread={thread}
-                photo={commentPhoto}
+            <Suspense>
+              <CommentHistory
+                threads={threads}
+                onReply={openComment}
                 busy={!!ui}
-                onSubmit={generate}
-                onClose={closeComments}
               />
-            ) : (
-              <Button
-                className="new-comment"
-                disabled={!!ui}
-                onClick={() => openComment()}
-              >
-                <MessageSquarePlus /> Add new comment…
-              </Button>
-            )}
+              {commentPhoto ? (
+                <CommentEditor
+                  key={thread ?? "new"}
+                  initial={
+                    thread === undefined ? undefined : threads[thread]?.at(-1)
+                  }
+                  thread={thread}
+                  photo={commentPhoto}
+                  busy={!!ui}
+                  onSubmit={generate}
+                  onClose={closeComments}
+                />
+              ) : (
+                <Button
+                  className="new-comment"
+                  disabled={!!ui}
+                  onClick={() => openComment()}
+                >
+                  <MessageSquarePlus /> Add new comment…
+                </Button>
+              )}
+            </Suspense>
           </section>
         )}
       {model &&
@@ -815,64 +769,46 @@ function App() {
         }}
         onDrop={(e) => drop(e, false)}
       >
-        <header className="row">
-          <h1>
-            <span className="brand-mark" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none">
-                <path
-                  d="M4.5 5.5h3.8L12 15.8l3.7-10.3h3.8L14.2 19h-4.4L4.5 5.5Z"
-                  fill="currentColor"
-                />
-              </svg>
-            </span>
-            <span className="wordmark">VTON</span>
-          </h1>
-          <Button
-            className="settings-button"
-            aria-label="Settings"
-            aria-expanded={settings}
-            title="Settings"
-            onClick={() => {
-              cancelPendingClick();
-              setSettings(!settings);
-            }}
-          >
-            <SettingsIcon aria-hidden="true" />
-          </Button>
-        </header>
-        {settings && (
-          <section
-            className="api-settings"
-            aria-label="Provider API keys"
-            data-agent-hidden=""
-          >
-            <h2>
-              <LockKeyhole aria-hidden="true" /> Provider API keys
-            </h2>
-            <p>
-              Keys stay in this browser, never synced or stored on our server.
-              Each key goes only to its provider when you confirm a request.
-            </p>
-            <KeyField
-              provider="fal"
-              title="fal.ai API key"
-              description="FLUX.3 Klein · Required for renders and extraction."
-              placeholder="Paste your fal.ai key"
-              disabled={!!controller.current}
-            />
-            <KeyField
-              provider="muse"
-              title="Meta Model API key"
-              description="Muse Ember 1.1 · Required for extraction and chat. Optional for try-on."
-              placeholder="Paste your Meta Model API key"
-              disabled={!!controller.current}
-            />
-            <p>
-              Local storage is not an encrypted vault. Removing a key here does
-              not revoke it at the provider.
-            </p>
-          </section>
-        )}
+        <StudioNav
+          model={{
+            blocked: ui ? "Wait for the current edit" : undefined,
+            onSelect: () => modelInput.current?.click(),
+          }}
+          item={{ onSelect: () => itemInput.current?.click() }}
+          comment={{
+            blocked: !model
+              ? "Add a model first"
+              : ui
+                ? "Wait for the current edit"
+                : selected.length
+                  ? "Render or cancel your items first"
+                  : undefined,
+            onSelect: () => openComment(),
+          }}
+          edits={{
+            blocked: !generations.length
+              ? "No edits yet"
+              : showsGenerations
+                ? undefined
+                : "Finish what you started first",
+            onSelect: () => {
+              flushSync(() => setShowGenerations(true));
+              reveal(".generation-history");
+            },
+          }}
+          onPacket={() => {
+            cancelPendingClick();
+            flushSync(() => setOpen(true));
+            reveal(".packet");
+          }}
+          settings={settings}
+          onSettings={() => {
+            cancelPendingClick();
+            flushSync(() => setSettings(!settings));
+            if (!settings) reveal(".api-settings");
+          }}
+        />
+        {settings && <ApiSettings disabled={!!controller.current} />}
         <input
           hidden
           type="file"
@@ -933,20 +869,28 @@ function App() {
       )}
       <Toaster />
       {inspected && (
-        <Inspector
-          key={inspected.id}
-          item={inspected}
-          onClose={() => setInspected(undefined)}
-          onSettings={() => {
-            setInspected(undefined);
-            setSettings(true);
-          }}
-          onSave={async (sources) => {
-            await saveBatch(sources);
-            setItems(await collection());
-            setOpen(true);
-          }}
-        />
+        <Suspense>
+          <Inspector
+            key={inspected.id}
+            item={inspected}
+            onClose={() => setInspected(undefined)}
+            onSettings={() => {
+              setInspected(undefined);
+              setSettings(true);
+            }}
+            onUseAsModel={() => {
+              revision.current++;
+              replace(inspected.src);
+              setInspected(undefined);
+              toast.success("Model added");
+            }}
+            onSave={async (sources) => {
+              await save(...sources);
+              setItems(await collection());
+              setOpen(true);
+            }}
+          />
+        </Suspense>
       )}
     </>
   );

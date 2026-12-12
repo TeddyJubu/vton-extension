@@ -1,6 +1,8 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { CircleCheck, Info, TriangleAlert } from "lucide-react";
-import { SwipeToast } from "./swipe-toast";
+
+// Brings in the motion library, so wait for the first toast.
+const SwipeToast = lazy(() => import("./swipe-toast"));
 
 export type ToastTone = "success" | "error" | "info";
 
@@ -36,7 +38,9 @@ const dismiss = (id: number) => {
 
 function push(options: ToastOptions): number {
   const id = nextId++;
-  items = [...items, { ...options, tone: options.tone ?? "info", id }].slice(-MAX_TOASTS);
+  items = [...items, { ...options, tone: options.tone ?? "info", id }].slice(
+    -MAX_TOASTS,
+  );
   emit();
   return id;
 }
@@ -75,21 +79,23 @@ export function Toaster() {
   }, []);
   if (current.length === 0) return null;
   return (
-    <div className="toaster-stack">
-      {current.map((t) => (
-        <SwipeToast
-          key={t.id}
-          inline
-          title={t.title}
-          description={t.description}
-          icon={TONE_ICON[t.tone]}
-          fuseColor={TONE_FUSE[t.tone]}
-          duration={t.duration ?? 4000}
-          actionLabel={t.actionLabel}
-          onAction={t.onAction}
-          onClose={() => dismiss(t.id)}
-        />
-      ))}
-    </div>
+    <Suspense>
+      <div className="toaster-stack">
+        {current.map((t) => (
+          <SwipeToast
+            key={t.id}
+            inline
+            title={t.title}
+            description={t.description}
+            icon={TONE_ICON[t.tone]}
+            fuseColor={TONE_FUSE[t.tone]}
+            duration={t.duration ?? 4000}
+            actionLabel={t.actionLabel}
+            onAction={t.onAction}
+            onClose={() => dismiss(t.id)}
+          />
+        ))}
+      </div>
+    </Suspense>
   );
 }

@@ -49,13 +49,24 @@ function tone(r: number, g: number, b: number) {
 
 const size = 32;
 
+// Shrink the photo and describe each opaque pixel.
 function sample(photo: HTMLImageElement) {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   ctx.drawImage(photo, 0, 0, size, size);
-  return ctx.getImageData(0, 0, size, size).data;
+  const { data } = ctx.getImageData(0, 0, size, size);
+  const pixels = [];
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3]! < 128) continue;
+    const x = (i / 4) % size;
+    const y = Math.floor(i / 4 / size);
+    const [r, g, b] = [data[i]!, data[i + 1]!, data[i + 2]!];
+    const edge = x < 2 || x >= size - 2 || y < 2 || y >= size - 2;
+    pixels.push({ x, y, r, g, b, edge, color: tone(r, g, b) });
+  }
+  return pixels;
 }
 
 export function outfitColor(photo: HTMLImageElement) {
@@ -63,39 +74,34 @@ export function outfitColor(photo: HTMLImageElement) {
   if (!pixels) return;
   const groups = new Map<
     string,
-    { weight: number; r: number; g: number; b: number }
+    { weight: number; edges: number; r: number; g: number; b: number }
   >();
-  const edges = new Map<string, number>();
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const i = (y * size + x) * 4;
-      if (pixels[i + 3]! < 128) continue;
-      const r = pixels[i]!,
-        g = pixels[i + 1]!,
-        b = pixels[i + 2]!;
-      const key = tone(r, g, b);
-      if (x < 2 || x >= size - 2 || y < 2 || y >= size - 2)
-        edges.set(key, (edges.get(key) ?? 0) + 1);
-      // Favor the torso and lower outfit over faces and studio backdrops.
-      const weight = x >= 9 && x < 23 && y >= 7 && y < 27 ? 5 : 1;
-      const group = groups.get(key) ?? { weight: 0, r: 0, g: 0, b: 0 };
-      group.weight += weight;
-      group.r += r * weight;
-      group.g += g * weight;
-      group.b += b * weight;
-      groups.set(key, group);
-    }
+  for (const { x, y, r, g, b, edge, color } of pixels) {
+    // Favor the torso and lower outfit over faces and studio backdrops.
+    const weight = x >= 9 && x < 23 && y >= 7 && y < 27 ? 5 : 1;
+    const group = groups.get(color) ?? {
+      weight: 0,
+      edges: 0,
+      r: 0,
+      g: 0,
+      b: 0,
+    };
+    group.weight += weight;
+    if (edge) group.edges++;
+    group.r += r * weight;
+    group.g += g * weight;
+    group.b += b * weight;
+    groups.set(color, group);
   }
   let best = 0;
-  let color;
-  for (const [key, group] of groups) {
-    const { weight, r, g, b } = group;
-    const score = weight / (1 + (edges.get(key) ?? 0) / 16);
+  let winner;
+  for (const { weight, edges, r, g, b } of groups.values()) {
+    const score = weight / (1 + edges / 16);
     if (score <= best) continue;
     best = score;
-    color = `rgb(${[r, g, b].map((channel) => Math.round(channel / weight)).join(" ")})`;
+    winner = `rgb(${[r, g, b].map((channel) => Math.round(channel / weight)).join(" ")})`;
   }
-  return color;
+  return winner;
 }
 
 export function dominantColor(photo: HTMLImageElement) {
@@ -104,17 +110,10 @@ export function dominantColor(photo: HTMLImageElement) {
   if (cached) return cached;
   const pixels = sample(photo);
   if (!pixels) return;
-  const center = [];
-  const border = [];
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const i = (y * size + x) * 4;
-      if (pixels[i + 3]! < 128) continue;
-      const color = tone(pixels[i]!, pixels[i + 1]!, pixels[i + 2]!);
-      if (x < 2 || x >= size - 2 || y < 2 || y >= size - 2) border.push(color);
-      else center.push(color);
-    }
-  }
+  const colorsWhere = (edge: boolean) =>
+    pixels.filter((pixel) => pixel.edge === edge).map(({ color }) => color);
+  const center = colorsWhere(false);
+  const border = colorsWhere(true);
   // A uniform studio backdrop can occupy more space than the product.
   const background = mostCommon(border);
   const foreground = center.filter((color) => color !== background);
