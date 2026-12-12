@@ -47,17 +47,63 @@ function tone(r: number, g: number, b: number) {
   ]!;
 }
 
-export function dominantColor(photo: HTMLImageElement) {
-  if (!photo.naturalWidth) return;
-  const cached = cache.get(photo);
-  if (cached) return cached;
+const size = 32;
+
+function sample(photo: HTMLImageElement) {
   const canvas = document.createElement("canvas");
-  const size = 32;
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   ctx.drawImage(photo, 0, 0, size, size);
-  const pixels = ctx.getImageData(0, 0, size, size).data;
+  return ctx.getImageData(0, 0, size, size).data;
+}
+
+export function outfitColor(photo: HTMLImageElement) {
+  const pixels = sample(photo);
+  if (!pixels) return;
+  const groups = new Map<
+    string,
+    { weight: number; r: number; g: number; b: number }
+  >();
+  const edges = new Map<string, number>();
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4;
+      if (pixels[i + 3]! < 128) continue;
+      const r = pixels[i]!,
+        g = pixels[i + 1]!,
+        b = pixels[i + 2]!;
+      const key = tone(r, g, b);
+      if (x < 2 || x >= size - 2 || y < 2 || y >= size - 2)
+        edges.set(key, (edges.get(key) ?? 0) + 1);
+      // Favor the torso and lower outfit over faces and studio backdrops.
+      const weight = x >= 9 && x < 23 && y >= 7 && y < 27 ? 5 : 1;
+      const group = groups.get(key) ?? { weight: 0, r: 0, g: 0, b: 0 };
+      group.weight += weight;
+      group.r += r * weight;
+      group.g += g * weight;
+      group.b += b * weight;
+      groups.set(key, group);
+    }
+  }
+  let best = 0;
+  let color;
+  for (const [key, group] of groups) {
+    const { weight, r, g, b } = group;
+    const score = weight / (1 + (edges.get(key) ?? 0) / 16);
+    if (score <= best) continue;
+    best = score;
+    color = `rgb(${[r, g, b].map((channel) => Math.round(channel / weight)).join(" ")})`;
+  }
+  return color;
+}
+
+export function dominantColor(photo: HTMLImageElement) {
+  if (!photo.naturalWidth) return;
+  const cached = cache.get(photo);
+  if (cached) return cached;
+  const pixels = sample(photo);
+  if (!pixels) return;
   const center = [];
   const border = [];
   for (let y = 0; y < size; y++) {

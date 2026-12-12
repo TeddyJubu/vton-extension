@@ -45,6 +45,7 @@ import { Inspector } from "./Inspector";
 import UploadOrb from "./UploadOrb";
 import "./style.css";
 import FolderFloat from "./FolderFloat";
+import { outfitColor } from "./folderColor";
 
 const agent = createAgent({
   allow: (step) => !step.confirm && step.action === "setPressed",
@@ -147,6 +148,8 @@ function App() {
   const [model, setModel] = useState("");
   const [result, setResult] = useState("");
   const [preview, setPreview] = useState(false);
+  const visiblePhoto = preview ? result : model;
+  const [accent, setAccent] = useState<string>();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<Error>();
   const [accessModel, setAccessModel] = useState(false);
@@ -202,6 +205,7 @@ function App() {
     history.clear();
     setResult("");
     setPreview(false);
+    if (!src) setAccent(undefined);
     setModel(src);
   }
   async function importPhoto(input: File | string, isModel: boolean) {
@@ -352,14 +356,26 @@ function App() {
         }}
         onDrop={(e) => drop(e, true)}
       >
+        {model && (
+          <img
+            className="glass-backdrop"
+            src={visiblePhoto}
+            alt=""
+            draggable={false}
+            data-agent-hidden=""
+          />
+        )}
         {model ? (
           <img
-            key={preview ? result : model}
+            key={visiblePhoto}
             className="photo"
+            onLoad={({ currentTarget }) =>
+              setAccent(outfitColor(currentTarget))
+            }
             draggable={false}
             data-agent-hidden=""
             alt={preview ? "Edited scene" : "Model photo"}
-            src={preview ? result : model}
+            src={visiblePhoto}
           />
         ) : (
           <div className="empty">
@@ -551,6 +567,8 @@ function App() {
   return (
     <>
       <main
+        data-themed={(!!model && !!accent) || undefined}
+        style={{ "--outfit": model ? accent : undefined } as CSSProperties}
         onPointerDownCapture={(event) => {
           if (!(event.target as Element).closest(".card")) cancelPendingClick();
         }}

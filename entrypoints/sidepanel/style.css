@@ -78,6 +78,36 @@ aside {
   justify-content: space-between;
 }
 
+main[data-themed] {
+  --mist: color-mix(in srgb, var(--outfit) 12%, white);
+  --muted: #555e69;
+  background:
+    radial-gradient(
+      ellipse 80% 260px at 80% 0,
+      color-mix(in srgb, var(--outfit) 35%, transparent),
+      transparent
+    ),
+    linear-gradient(
+      var(--mist),
+      color-mix(in srgb, var(--outfit) 5%, var(--page)) 75%
+    );
+}
+
+main[data-themed] header {
+  margin-inline: -16px;
+  padding-inline: 16px;
+  background: linear-gradient(115deg, #ffffffa8, #ffffff38 62%, #ffffff80);
+  backdrop-filter: blur(22px) saturate(145%);
+  border-bottom-color: #ffffffb3;
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--outfit) 9%, transparent);
+}
+
+main[data-themed] .brand-mark,
+main[data-themed] header .settings-button {
+  background: #ffffff85;
+  border: 1px solid #ffffffb3;
+}
+
 header {
   min-height: 57px;
   padding: 8px 0;
@@ -339,18 +369,47 @@ main:has(.packet[data-open="true"]) .canvas {
   stroke-width: 1.8;
 }
 
-.photo {
+.glass-backdrop {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+  object-fit: cover;
+  transform: scale(1.3);
+  filter: blur(22px) saturate(140%);
+  pointer-events: none;
+}
+
+main[data-themed] .canvas:not([data-over="true"]) {
+  border-color: #ffffffb3;
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--outfit) 14%, transparent);
+}
+
+main[data-themed] .canvas::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background:
+    linear-gradient(135deg, #ffffff9c, #ffffff38 55%, #ffffff91),
+    color-mix(in srgb, var(--outfit) 42%, transparent);
+  box-shadow: inset 0 0 16px #ffffff52;
+  pointer-events: none;
+}
+
+.photo {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
-  background: #fff;
   animation: reveal 260ms var(--spring);
 }
 
 .processing {
   position: absolute;
+  z-index: 3;
   inset: 8px;
   display: flex;
   max-height: calc(100% - 16px);
@@ -1383,6 +1442,10 @@ aside button {
 }
 
 @media (max-width: 380px) {
+  main[data-themed] header {
+    margin-inline: -13px;
+    padding-inline: 13px;
+  }
   main {
     padding-inline: 13px;
   }

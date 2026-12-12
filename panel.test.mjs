@@ -346,6 +346,43 @@ test("strict MV3 panel: save, reopen, apply, confirm, compare and undo", async (
   assert.deepEqual(errors, []);
 });
 
+test("glass follows the outfit over a larger backdrop and clears with the model", async (t) => {
+  const { page, network, errors } = await openPanel(t, 360, 680);
+  const evidence = resolve(".wxt/vton-polish-evidence");
+  mkdirSync(evidence, { recursive: true });
+  for (const [color, channel] of [["#146ac2", 2], ["#b52b42", 0]]) {
+    const src = await page.evaluate((color) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 180;
+      canvas.height = 300;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#e6efe2";
+      ctx.fillRect(0, 0, 180, 300);
+      ctx.fillStyle = color;
+      ctx.fillRect(65, 70, 50, 160);
+      return canvas.toDataURL();
+    }, color);
+    await page.getByLabel("Model file").setInputFiles({
+      name: "outfit.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(src.split(",")[1], "base64"),
+    });
+    await page.waitForFunction((channel) => {
+      const rgb = document.querySelector("main").style.getPropertyValue("--outfit").match(/\d+/g)?.map(Number);
+      return rgb && rgb[channel] > rgb[2 - channel] + 90;
+    }, channel);
+    assert.match(await page.locator("header").evaluate(el => getComputedStyle(el).backdropFilter), /blur/);
+    assert.match(await page.locator(".glass-backdrop").evaluate(el => getComputedStyle(el).filter), /blur/);
+    assert.equal(await page.locator(".photo").evaluate(el => getComputedStyle(el).filter), "none");
+    await page.screenshot({ path: resolve(evidence, `glass-${channel}.png`), animations: "disabled" });
+  }
+  await page.getByLabel("Clear model").click();
+  await page.getByLabel("Upload a model").waitFor();
+  assert.equal(await page.locator("main[data-themed], .glass-backdrop").count(), 0);
+  assert.equal(network.length, 0);
+  assert.deepEqual(errors, []);
+});
+
 test("multiple drops stay local until one scene render with all references", async (t) => {
   const { page, network, errors } = await openPanel(t, 360, 600);
   const images = await syntheticImages(page);
@@ -355,6 +392,9 @@ test("multiple drops stay local until one scene render with all references", asy
     buffer: Buffer.from(images[0].split(",")[1], "base64"),
   });
   const model = await page.getByAltText("Model photo").getAttribute("src");
+  const theme = page.locator("main[data-themed]");
+  await theme.waitFor();
+  const originalColor = await theme.evaluate(el => el.style.getPropertyValue("--outfit"));
   await dropPacketImage(page, images[1]);
   await dropPacketImage(page, images[2]);
   await page.getByLabel("Apply item 2").waitFor({ state: "attached" });
@@ -394,6 +434,11 @@ test("multiple drops stay local until one scene render with all references", asy
   });
   await page.getByText("Render scene", { exact: true }).click();
   await page.getByAltText("Edited scene").waitFor();
+  await page.waitForFunction(color =>
+    document.querySelector("main").style.getPropertyValue("--outfit") !== color, originalColor);
+  await page.getByText("View original").click();
+  await page.waitForFunction(color =>
+    document.querySelector("main").style.getPropertyValue("--outfit") === color, originalColor);
   const expected = [model, refs[1], refs[0]];
   assert.equal(calls.length, 2);
   for (const call of calls) assert.deepEqual(call.map(src => expected.indexOf(src)), [0, 1, 2]);
