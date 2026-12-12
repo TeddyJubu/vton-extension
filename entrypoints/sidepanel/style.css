@@ -31,6 +31,8 @@
 }
 
 @theme inline {
+  --color-card: var(--surface);
+  --color-border: var(--line);
   --color-primary: var(--blue);
   --color-foreground: var(--ink);
   --color-background: var(--page);
@@ -748,7 +750,17 @@ main[data-themed] .canvas::before {
   text-align: center;
 }
 
-.processing > svg {
+.scene-loader {
+  width: clamp(88px, 17dvh, 144px);
+  height: auto;
+}
+
+.piece-loader {
+  width: 36px;
+  height: 36px;
+}
+
+.scene-loader svg {
   width: 32px;
   height: 32px;
   stroke-width: 1.6;
@@ -1383,8 +1395,7 @@ aside button {
 }
 
 .inspector-progress svg,
-.piece-working svg,
-.inventory-progress svg {
+.piece-working svg {
   color: var(--blue);
   animation: rotate 1.1s infinite linear;
 }

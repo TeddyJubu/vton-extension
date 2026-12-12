@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { Button } from "../../src/components/ui/button";
+import { HalftoneGlassSquircle } from "../../src/components/ui/image-generation-loader";
 import { InventorySlots, inventory } from "../../src/library";
 import { identify, isolate, type Piece } from "../../src/render";
 import type { Item } from "../../src/images";
@@ -499,14 +500,19 @@ export function Inspector({
                 </div>
               )}
               {phase === "generating" && (
-                <p
+                <div
                   className="inventory-progress"
                   role="status"
                   aria-live="polite"
                 >
-                  <LoaderCircle aria-hidden="true" />
+                  <HalftoneGlassSquircle
+                    className="piece-loader"
+                    size="sm"
+                    dotScale={7}
+                    aria-hidden="true"
+                  />
                   {progress}
-                </p>
+                </div>
               )}
               {phase === "results" && progress && (
                 <p className="inventory-progress" role="status">

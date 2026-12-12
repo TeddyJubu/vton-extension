@@ -7,7 +7,6 @@ import {
   Download,
   Check,
   Columns2,
-  LoaderCircle,
   LockKeyhole,
   RefreshCw,
   Sparkles,
@@ -30,6 +29,7 @@ import {
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { Button } from "../../src/components/ui/button";
+import { HalftoneGlassSquircle } from "../../src/components/ui/image-generation-loader";
 import {
   collection,
   dropped,
@@ -489,7 +489,13 @@ function App() {
         )}
         {ui && (
           <div className="processing">
-            <LoaderCircle aria-hidden="true" />
+            <HalftoneGlassSquircle
+              className="scene-loader"
+              size="sm"
+              dotScale={19}
+              interactive
+              aria-hidden="true"
+            />
             {commentPhoto ? (
               <strong role="status">Applying your comment…</strong>
             ) : (

@@ -550,13 +550,29 @@ test("fal-only comments allow draft cancellation, retry and in-flight cancellati
   await sent;
   const processing = page.locator(".processing");
   await processing.getByRole("status").waitFor();
+  const shader = processing.locator(".scene-loader canvas");
+  await shader.waitFor();
+  const pixels = () => shader.evaluate(canvas => canvas.toDataURL());
+  const first = await pixels();
+  await processing.locator(".scene-loader").hover({ position: { x: 20, y: 20 } });
+  await page.waitForFunction(frame => document.querySelector(".scene-loader canvas").toDataURL() !== frame, first);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.waitForTimeout(100);
+  const paused = await pixels();
+  await page.waitForTimeout(150);
+  assert.ok(await pixels() === paused);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.waitForFunction(frame => document.querySelector(".scene-loader canvas").toDataURL() !== frame, paused);
   assert.match(await processing.evaluate(el => getComputedStyle(el).backdropFilter), /blur/);
   const evidence = resolve(".wxt/vton-polish-evidence");
   mkdirSync(evidence, { recursive: true });
   await page.screenshot({ path: resolve(evidence, "processing-360.png") });
+  await shader.evaluate(canvas => canvas.getContext("webgl").getExtension("WEBGL_lose_context").loseContext());
+  await processing.locator(".scene-loader svg").waitFor();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   release();
   await page.getByText("Applying your comment…").waitFor({ state: "hidden" });
+  assert.equal(await page.locator(".scene-loader").count(), 0);
   assert.equal(network.length, 2);
   assert.ok(await page.getByAltText("Model photo").getAttribute("src") === model);
   assert.equal(await page.getByAltText("Edited scene").count(), 0);
@@ -1512,6 +1528,7 @@ test("Stop keeps completed images, saves them, and prevents queued requests", as
   await page.getByText("3 pieces", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Generate 3 images" }).click();
   await secondStarted;
+  await page.locator(".inventory-progress .piece-loader canvas").waitFor();
   await page
     .getByText("Creating 2 of 3: Espresso wool coat", { exact: true })
     .waitFor();
@@ -1529,6 +1546,7 @@ test("Stop keeps completed images, saves them, and prevents queued requests", as
     .getByText("Closing discards unsaved images.", { exact: true })
     .waitFor();
   await page.getByRole("button", { name: "Stop generation" }).click();
+  assert.equal(await page.locator(".piece-loader").count(), 0);
   releaseSecond();
   await page
     .getByText("Stopped. Completed images are still available to save.", {
