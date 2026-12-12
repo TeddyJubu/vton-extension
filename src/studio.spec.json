@@ -1,0 +1,75 @@
+{
+  "root": "Studio",
+  "components": {
+    "Studio": {
+      "signature": "Studio(children: (Canvas | Packet)[])",
+      "description": "Workspace with a model above a packet"
+    },
+    "Canvas": {
+      "signature": "Canvas()",
+      "description": "Model and result viewer"
+    },
+    "Packet": {
+      "signature": "Packet()",
+      "description": "Local collection"
+    }
+  },
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "Studio": {
+        "$ref": "#/$defs/Studio"
+      },
+      "Canvas": {
+        "$ref": "#/$defs/Canvas"
+      },
+      "Packet": {
+        "$ref": "#/$defs/Packet"
+      }
+    },
+    "required": [
+      "Studio",
+      "Canvas",
+      "Packet"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Studio": {
+        "type": "object",
+        "properties": {
+          "children": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Canvas"
+                },
+                {
+                  "$ref": "#/$defs/Packet"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "children"
+        ],
+        "additionalProperties": false,
+        "description": "Workspace with a model above a packet"
+      },
+      "Canvas": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "description": "Model and result viewer"
+      },
+      "Packet": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "description": "Local collection"
+      }
+    }
+  }
+}

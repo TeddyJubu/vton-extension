@@ -1,0 +1,62 @@
+# VTON Fitting Room
+
+A private, local-first Chrome side panel for trying products on a model photo and building a personal packet of separate garment, accessory and object images.
+
+## Install and open
+
+Use Node 22.12+ and desktop Chrome. From this directory:
+
+```sh
+npm ci
+npm run build
+```
+
+Open `chrome://extensions`, turn on Developer mode, choose **Load unpacked**, and select `.output/chrome-mv3`. Pin **VTON — Fitting Room** and open the side panel.
+
+## Use the fitting room
+
+1. Add product images by dragging them into **My packet** or right-clicking an image and choosing **Save to VTON packet**. Add a model photo by dropping it on the stage, uploading it, or right-clicking a web image and choosing **Use as VTON model**.
+2. Open **My packet**. Click or drag up to nine different packet items onto the model. Remove a selection with its × or clear the selection with **Cancel**. Only **Render scene** sends the model and selected items for a single edit. Compare the result with the original or download it before closing the panel.
+3. Double-click a packet thumbnail, or use its keyboard- and touch-accessible expand button, to open a full-width preview. A preview or save never contacts a provider. **Extract objects** sends the selected original photo to Muse (Meta) once to identify visible products. It does not create separate images.
+4. Review the inventory and estimated details. Use **Select all** or **Clear selection** to adjust the checked pieces. The footer shows the exact number of fal.ai edits that could be billed. **Generate N images** is the explicit confirmation; each selected object is processed in its own sequential request. **Stop** aborts the current request and prevents queued requests; completed images remain available. A request already submitted may still finish and incur a charge. Closing the dialog discards unsaved images.
+5. Dragging a checked generated piece into **My packet** saves the whole checked group; dragging an unchecked generated piece saves only that image. You can also use the keyboard-accessible **Save selected** button. Saved pieces are removed from the selection. The original packet photo stays unchanged.
+6. In **Settings**, save your own keys. Object identification requires both a Meta Model API key and a fal.ai API key. For ordinary try-on rendering, fal.ai is required and Meta is optional; without Meta, VTON uses its fixed styling instruction.
+
+## Provider calls, cost and limits
+
+- Object inventory calls `https://api.meta.ai/v1/chat/completions` with `muse-ember-1.1` once per **Extract objects** action. It sends the original image once. It may incur a charge under the Meta Model API account.
+- Separate object images call `https://fal.run/blackforestlabs/flux-3/klein/edit-image` once per selected product, using one image request at a time. The source image is sent for each edit. The confirmation text estimates obscured or cropped sections and gives the exact number of potential edits before submission. Provider pricing and credits vary by account; check the current provider billing pages.
+- Try-on rendering sends the model and all selected items to Muse if configured, then to fal.ai for one edit. Every paid call requires an explicit user action. There are no automatic paid retries. For extraction, a retry only targets selected, missing images and requires a new count confirmation. **Stop** prevents queued object edits, but the current submitted request may still finish and incur a charge. Closing the dialog aborts client work and discards unsaved images; a submitted provider request may still finish and be billed.
+- Images are normalized locally to JPEG, at most 1600 pixels on the longest edge. Imported source files must be supported image formats and under 16 MB. The generated output is expected inline; flagged, malformed or unreadable provider responses are not saved.
+- Product descriptions and provider responses are treated as untrusted text and displayed as text, not markup or OpenUI code. Only locally generated list indices enter the inventory UI description.
+
+## Privacy and storage
+
+Provider calls go directly from the extension to the named provider endpoints. There is no application server, upload host, preview call, or network request on save. Only use photos you have permission to process; the providers' processing and retention policies apply after you submit an image.
+
+The fal.ai and Meta keys stay in this browser's `chrome.storage.local`, restricted to trusted extension contexts. Keys are never synced or sent to an application server, and masked inputs clear after saving. Local extension storage is not an encrypted vault: someone with access to the browser profile or extension developer tools may read it. Removing a key here deletes the local copy, not the provider credential; revoke it with the provider if needed.
+
+Packet images are locally normalized JPEGs in extension IndexedDB. The original packet item is never replaced by an isolated result. Remove packet entries with their **Remove item** control. Model photos and current try-on edits live in memory only. Right-click handoff URLs are kept temporarily in Chrome session storage until claimed; remote imports omit cookies and may prompt for permission to access the image host. Protected URLs, blob images and pages that block dragging may require uploading a saved file.
+
+## Development and verification
+
+Run these commands from `extension/`:
+
+```sh
+npm run check
+npm run build
+npm test
+node ../.agents/skills/vton-openui-uisdk-showcase/scripts/audit-stack-invariants.mjs .
+```
+
+Playwright tests use an isolated Chromium profile, strict UI-SDK mode, synthetic images and mocked HTTP requests. They make no live AI calls, use no personal photos or keys, and run no paid services. Screenshots captured by the polish regression flow are temporary files in `.wxt/vton-polish-evidence/`.
+
+Regenerate OpenUI specs after component schema changes:
+
+```sh
+npx openui generate src/library.tsx --export studio -o src/studio.txt
+npx openui generate src/library.tsx --export placement -o server/placement.txt
+npx openui generate src/library.tsx --export inventory -o src/inventory.txt
+```
+
+This build stores provider keys and photos locally. It is a generative editing tool, not a fit, measurement or product-authenticity guarantee.

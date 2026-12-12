@@ -1,0 +1,1277 @@
+import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+import { resolve } from "node:path";
+import test from "node:test";
+import { chromium } from "playwright";
+import {
+  stylistInferenceAdapter,
+  tryOnRendererAdapter,
+} from "./server/providers.mjs";
+
+test("placement drives the edit and rejects unexpected programs", async (t) => {
+  const modes = ["Seat", "Wear", "Place", "Carry", "Unexpected"];
+  t.mock.method(globalThis, "fetch", async (_, options) => {
+    const body = JSON.parse(options.body);
+    const instruction = body.contents[0].parts[0].text;
+    const part = body.generationConfig.responseModalities
+      ? { inlineData: { mimeType: "image/png", data: "YQ==" } }
+      : { text: `root = Placement("${modes.shift()}")` };
+    if (part.inlineData) assert.match(instruction, /Seat the main person/);
+    return Response.json({ candidates: [{ content: { parts: [part] } }] });
+  });
+  const images = ["data:image/jpeg;base64,YQ==", "data:image/jpeg;base64,Yg=="];
+  const seat = await stylistInferenceAdapter(images);
+  assert.match(await tryOnRendererAdapter(images, seat), /^data:image\/png/);
+  for (const mode of ["Wear", "Place", "Carry"])
+    assert.equal(await stylistInferenceAdapter(images), mode);
+  await assert.rejects(stylistInferenceAdapter(images), /placement/);
+});
+
+async function openPanel(t, width = 360, height = 820) {
+  const path = resolve(".output/chrome-mv3");
+  const context = await chromium.launchPersistentContext("", {
+    channel: "chromium",
+    headless: true,
+    args: [`--disable-extensions-except=${path}`, `--load-extension=${path}`],
+  });
+  t.after(() => context.close());
+  const worker =
+    context.serviceWorkers()[0] ??
+    (await context.waitForEvent("serviceworker", { timeout: 10000 }));
+  const page = await context.newPage();
+  const network = [];
+  const errors = [];
+  page.on("request", (request) => {
+    if (/^https?:/.test(request.url())) network.push(request);
+  });
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.route(/^https?:\/\//, (route) =>
+    route.fulfill({ status: 451, body: "Blocked by the isolated test." }),
+  );
+  page.setDefaultTimeout(6000);
+  await page.addInitScript(() => {
+    globalThis.__UI_SDK_STRICT__ = true;
+  });
+  await page.setViewportSize({ width, height });
+  await page.goto(new URL("/sidepanel.html", worker.url()).href);
+  await page.getByText("Drop a model here").waitFor();
+  return { context, page, worker, network, errors };
+}
+
+async function syntheticImages(page) {
+  return page.evaluate(() => {
+    const palettes = [
+      ["#e9dfd0", "#8d5358"],
+      ["#eadfce", "#725361"],
+      ["#e9ddca", "#b68b58"],
+      ["#eee2d2", "#52716d"],
+      ["#eadbce", "#624958"],
+      ["#eee3d6", "#a55e55"],
+      ["#eee4d6", "#af715f"],
+    ];
+    return palettes.map(([paper, accent], index) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 240;
+      canvas.height = 300;
+      const context = canvas.getContext("2d");
+      context.fillStyle = paper;
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.fillStyle = accent;
+      context.beginPath();
+      context.moveTo(76 + index, 45);
+      context.lineTo(164, 45);
+      context.lineTo(193, 271);
+      context.quadraticCurveTo(120, 288, 47, 271);
+      context.closePath();
+      context.fill();
+      context.strokeStyle = "#d0ad7b";
+      context.lineWidth = 3;
+      context.beginPath();
+      context.moveTo(88, 52);
+      context.quadraticCurveTo(120, 70, 152, 52);
+      context.moveTo(55, 240);
+      context.quadraticCurveTo(120, 255, 185, 240);
+      context.stroke();
+      return canvas.toDataURL("image/png");
+    });
+  });
+}
+
+async function dropPacketImage(page, src) {
+  await page.locator(".wallet").evaluate((wallet, image) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.setData(
+      "text/html",
+      `<img src="${image}" alt="synthetic editorial product illustration">`,
+    );
+    wallet.dispatchEvent(
+      new DragEvent("drop", {
+        bubbles: true,
+        cancelable: true,
+        dataTransfer,
+      }),
+    );
+  }, src);
+  await page.getByText("Open packet", { exact: true }).waitFor();
+}
+
+async function saveTestKeys(
+  page,
+  falKey = "test-fal-isolate",
+  museKey = "test-muse-isolate",
+) {
+  const settings = page.getByRole("button", { name: "Settings", exact: true });
+  if (
+    !(await page
+      .locator("#fal-key")
+      .isVisible()
+      .catch(() => false))
+  )
+    await settings.click();
+  const falForm = page.locator("form", { has: page.locator("#fal-key") });
+  const museForm = page.locator("form", { has: page.locator("#muse-key") });
+  await page.locator("#fal-key").fill(falKey);
+  await falForm.getByText("Save key", { exact: true }).click();
+  await falForm
+    .getByText("Key saved locally. Not yet validated.", { exact: true })
+    .waitFor();
+  await page.locator("#muse-key").fill(museKey);
+  await museForm.getByText("Save key", { exact: true }).click();
+  await museForm
+    .getByText("Key saved locally. Not yet validated.", { exact: true })
+    .waitFor();
+  await settings.click();
+  return { falKey, museKey };
+}
+
+test("strict MV3 panel: save, reopen, apply, confirm, compare and undo", async (t) => {
+  const { page, errors, network } = await openPanel(t, 360, 760);
+  const evidence = resolve(".wxt/vton-polish-evidence");
+  mkdirSync(evidence, { recursive: true });
+  const testKey = "test-only-fal-key";
+  const museKey = "test-only-muse-key";
+  const settings = page.getByRole("button", { name: "Settings", exact: true });
+  await settings.click();
+  const falForm = page.locator("form", { has: page.locator("#fal-key") });
+  const museForm = page.locator("form", { has: page.locator("#muse-key") });
+  const keyInput = page.getByLabel(/fal\.ai API key/);
+  const museInput = page.getByLabel(/Meta Model API key/);
+  assert.equal(await keyInput.getAttribute("type"), "password");
+  assert.equal(await museInput.getAttribute("type"), "password");
+  await keyInput.fill(testKey);
+  await falForm.getByText("Save key", { exact: true }).click();
+  await falForm
+    .getByRole("status")
+    .filter({ hasText: "Key saved locally" })
+    .waitFor();
+  assert.equal(await keyInput.inputValue(), "");
+  await museInput.fill(museKey);
+  await museForm.getByText("Save key", { exact: true }).click();
+  await museForm
+    .getByRole("status")
+    .filter({ hasText: "Key saved locally" })
+    .waitFor();
+  assert.equal(await museInput.inputValue(), "");
+  await page.reload();
+  await settings.click();
+  await falForm
+    .getByText("Key saved on this device", { exact: true })
+    .waitFor();
+  await museForm
+    .getByText("Key saved on this device", { exact: true })
+    .waitFor();
+  assert.equal(await keyInput.inputValue(), "");
+  assert.equal(await museInput.inputValue(), "");
+  const stored = await page.evaluate(() => chrome.storage.local.get(null));
+  assert.equal(stored["atelier.falKey"], testKey);
+  assert.equal(stored["atelier.museKey"], museKey);
+  assert.deepEqual(
+    await page.evaluate(() => chrome.storage.sync.get(null)),
+    {},
+  );
+  await falForm.getByText("Remove key", { exact: true }).click();
+  await falForm
+    .getByText("Key removed from this browser.", { exact: true })
+    .waitFor();
+  assert.deepEqual(
+    await page.evaluate(() => chrome.storage.local.get("atelier.falKey")),
+    {},
+  );
+  await keyInput.fill("replacement-test-key");
+  await falForm.getByText("Save key", { exact: true }).click();
+  await falForm
+    .getByRole("status")
+    .filter({ hasText: "Key saved locally" })
+    .waitFor();
+  await settings.click();
+  assert.equal(network.length, 0);
+  const sample = await page.evaluate(() =>
+    document.createElement("canvas").toDataURL(),
+  );
+  const file = {
+    name: "test.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(sample.split(",")[1], "base64"),
+  };
+  await page.locator(".wallet").evaluate((wallet, src) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.setData(
+      "text/html",
+      `<a href="https://example.org"><img src="${src}"></a>`,
+    );
+    wallet.dispatchEvent(
+      new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }),
+    );
+  }, sample);
+  await page.getByText("Open packet", { exact: true }).waitFor();
+  await page.reload();
+  await page.getByLabel("Model file").setInputFiles(file);
+  await page.getByText("Choose from packet").click();
+  const item = page.getByLabel("Apply item 1");
+  await item.dragTo(page.locator(".canvas"));
+  let requests = 0;
+  let museRequests = 0;
+  const musePrompt =
+    "Seat the person from the first image on the chair from the second image, keeping identity and lighting.";
+  await page.route("https://api.meta.ai/**", async (route) => {
+    museRequests++;
+    assert.equal(
+      route.request().url(),
+      "https://api.meta.ai/v1/chat/completions",
+    );
+    assert.equal(route.request().headers().authorization, `Bearer ${museKey}`);
+    const body = route.request().postDataJSON();
+    assert.equal(body.model, "muse-ember-1.1");
+    const parts = body.messages[1].content;
+    assert.equal(parts[0].type, "image_url");
+    assert.equal(parts[1].type, "image_url");
+    assert.ok(!JSON.stringify(body).includes(museKey));
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        choices: [
+          { message: { content: `{"mode":"Seat","prompt":"${musePrompt}"}` } },
+        ],
+      }),
+    });
+  });
+  await page.route("https://fal.run/**", async (route) => {
+    requests++;
+    assert.equal(
+      route.request().url(),
+      "https://fal.run/blackforestlabs/flux-3/klein/edit-image",
+    );
+    assert.equal(
+      route.request().headers().authorization,
+      "Key replacement-test-key",
+    );
+    const body = route.request().postDataJSON();
+    assert.equal(body.image_urls.length, 2);
+    assert.equal(body.prompt, musePrompt);
+    assert.equal(body.sync_mode, true);
+    assert.equal(body.enable_safety_checker, true);
+    assert.ok(!JSON.stringify(body).includes("replacement-test-key"));
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ images: [{ url: sample }] }),
+    });
+  });
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  assert.equal(requests, 0);
+  await item.click();
+  const render = page.getByRole("button", { name: "Render scene" });
+  await render.waitFor();
+  await page.setViewportSize({ width: 360, height: 600 });
+  await page.waitForTimeout(180);
+  const renderButton = await render.boundingBox();
+  const cancelButton = await page
+    .getByRole("button", { name: "Cancel", exact: true })
+    .boundingBox();
+  for (const box of [renderButton, cancelButton]) {
+    assert.ok(box && box.x >= 0 && box.y >= 0);
+    assert.ok(box.x + box.width <= 360 && box.y + box.height <= 600);
+  }
+  await page.screenshot({
+    path: resolve(evidence, "render-confirmation-360x600.png"),
+  });
+  await render.click();
+  await page.getByAltText("Edited scene").waitFor();
+  assert.equal(requests, 1);
+  assert.equal(museRequests, 1);
+  await page.getByText("Undo edit").click();
+  await page.getByAltText("Model photo").waitFor();
+  await page.route("https://fal.run/**", (route) =>
+    route.fulfill({ status: 401, body: "unauthorized" }),
+  );
+  await item.click();
+  await page.getByText("Render scene").click();
+  await page
+    .getByRole("alert")
+    .filter({ hasText: "rejected the API key" })
+    .waitFor();
+  assert.equal(museRequests, 2);
+  await page.getByLabel("Dismiss").click();
+  await settings.click();
+  await falForm.getByText("Remove key", { exact: true }).click();
+  await falForm
+    .getByText("Key removed from this browser.", { exact: true })
+    .waitFor();
+  await page.reload();
+  await page.getByLabel("Model file").setInputFiles(file);
+  await page.getByText("Choose from packet").click();
+  await item.click();
+  await page.getByText("Render scene").click();
+  await page
+    .getByRole("alert")
+    .filter({ hasText: "Add your fal.ai API key" })
+    .waitFor();
+  assert.equal(requests, 1);
+  assert.equal(museRequests, 2);
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+    360,
+  );
+  assert.equal(network.length, 4);
+  for (const request of network) {
+    const origin = new URL(request.url()).origin;
+    assert.ok(["https://fal.run", "https://api.meta.ai"].includes(origin));
+    assert.ok(!request.url().includes("replacement-test-key"));
+    assert.ok(!request.url().includes(museKey));
+  }
+  assert.deepEqual(
+    await page.evaluate(() => chrome.storage.sync.get(null)),
+    {},
+  );
+  assert.deepEqual(errors, []);
+});
+
+test("multiple drops stay local until one scene render with all references", async (t) => {
+  const { page, network, errors } = await openPanel(t, 360, 600);
+  const images = await syntheticImages(page);
+  await saveTestKeys(page);
+  await page.getByLabel("Model file").setInputFiles({
+    name: "model.png", mimeType: "image/png",
+    buffer: Buffer.from(images[0].split(",")[1], "base64"),
+  });
+  const model = await page.getByAltText("Model photo").getAttribute("src");
+  await dropPacketImage(page, images[1]);
+  await dropPacketImage(page, images[2]);
+  await page.getByLabel("Apply item 2").waitFor({ state: "attached" });
+  await page.getByLabel("Open packet").click();
+  const drop = async (n) => {
+    const item = page.getByLabel(`Apply item ${n}`);
+    const box = await item.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, Math.min(590, box.y + box.height / 2));
+    await item.dragTo(page.locator(".canvas"));
+  };
+  const refs = await page.locator(".card img").evaluateAll(nodes => nodes.map(img => img.src));
+  await drop(1);
+  await page.getByAltText("Selected item").waitFor();
+  await drop(2);
+  await page.getByAltText("Selected item").nth(1).waitFor();
+  const selected = page.getByAltText("Selected item");
+  assert.equal(await selected.count(), 2);
+  await drop(2);
+  assert.equal(await selected.count(), 2);
+  await page.getByLabel("Remove selection 1").click();
+  assert.equal(await selected.count(), 1);
+  await drop(1);
+  await selected.nth(1).waitFor();
+  assert.deepEqual(await selected.evaluateAll((nodes, refs) => nodes.map(img => refs.indexOf(img.src)), refs), [1, 0]);
+  assert.equal(network.length, 0);
+  const calls = [];
+  await page.route("https://api.meta.ai/**", route => {
+    const body = route.request().postDataJSON();
+    calls.push(body.messages[1].content.filter(part => part.image_url).map(part => part.image_url.url));
+    return route.fulfill({ json: { choices: [{ message: { content: JSON.stringify({
+      mode: "Wear", prompt: "Use the second and third items on the person in the first photo.",
+    }) } }] } });
+  });
+  await page.route("https://fal.run/**", route => {
+    calls.push(route.request().postDataJSON().image_urls);
+    return route.fulfill({ json: { images: [{ url: images[3] }] } });
+  });
+  await page.getByText("Render scene", { exact: true }).click();
+  await page.getByAltText("Edited scene").waitFor();
+  const expected = [model, refs[1], refs[0]];
+  assert.equal(calls.length, 2);
+  for (const call of calls) assert.deepEqual(call.map(src => expected.indexOf(src)), [0, 1, 2]);
+  assert.equal(await selected.count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+test("nine items fit one fal edit without Muse and a tenth stays out", async (t) => {
+  const { page, network, errors } = await openPanel(t, 360, 820);
+  const images = await syntheticImages(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.locator("#fal-key").fill("test-fal-only");
+  await page.locator("form", { has: page.locator("#fal-key") }).getByText("Save key").click();
+  await page.getByText("Key saved locally. Not yet validated.").waitFor();
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByLabel("Model file").setInputFiles({
+    name: "model.png", mimeType: "image/png",
+    buffer: Buffer.from(images[0].split(",")[1], "base64"),
+  });
+  for (let i = 0; i < 10; i++) {
+    await dropPacketImage(page, images[1 + (i % 6)]);
+    await page.locator(".tray .card").nth(i).waitFor({ state: "attached" });
+  }
+  await page.getByLabel("Open packet").click();
+  await page.getByLabel("Apply item 1", { exact: true }).waitFor();
+  for (let i = 1; i <= 10; i++) {
+    await page.getByLabel(`Apply item ${i}`, { exact: true }).press("Enter");
+    await page.getByAltText("Selected item").nth(Math.min(i, 9) - 1).waitFor();
+    assert.equal(await page.getByAltText("Selected item").count(), Math.min(i, 9));
+  }
+  await page.getByText(/One scene can include up to 9/).waitFor();
+  assert.equal(await page.getByAltText("Selected item").count(), 9);
+  assert.equal(network.length, 0);
+  let submitted;
+  await page.route("https://fal.run/**", route => {
+    submitted = route.request().postDataJSON();
+    return route.fulfill({ json: { images: [{ url: images[3] }] } });
+  });
+  await page.getByText("Render scene", { exact: true }).click();
+  await page.getByAltText("Edited scene").waitFor();
+  assert.equal(network.length, 1);
+  assert.equal(submitted.image_urls.length, 10);
+  assert.match(submitted.prompt, /all 9 objects/);
+  assert.deepEqual(errors, []);
+});
+
+test("six packet images fit above the folder without a clipped second row", async (t) => {
+  const { page } = await openPanel(t, 350, 600);
+  const cards = page.locator(".tray .card");
+  for (const [index, src] of (await syntheticImages(page)).slice(0, 6).entries()) {
+    await dropPacketImage(page, src);
+    await cards.nth(index).waitFor({ state: "attached" });
+  }
+  await page.getByLabel("Open packet").click();
+  await page.mouse.move(0, 0);
+  await page.locator(".tray").evaluate(async (tray) => {
+    await Promise.all(tray.parentElement.getAnimations({ subtree: true })
+      .filter(animation => animation.effect.getTiming().iterations !== Infinity)
+      .map(animation => animation.finished));
+  });
+  for (const width of [350, 440]) {
+    await page.setViewportSize({ width, height: 600 });
+    const tray = await page.locator(".tray").boundingBox();
+    const folder = await page.locator(".wallet").boundingBox();
+    for (const card of await cards.all()) {
+      const rect = await card.boundingBox();
+      assert.ok(rect.y >= tray.y);
+      assert.ok(rect.y + rect.height <= tray.y + tray.height,
+        `Card bottom ${rect.y + rect.height} exceeds tray bottom ${tray.y + tray.height}`);
+      assert.ok(rect.y + rect.height <= folder.y);
+    }
+  }
+});
+
+test("folder keeps its proportions across panel heights and open states", async (t) => {
+  const { page } = await openPanel(t, 360, 600);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const wallet = page.locator(".wallet");
+  await dropPacketImage(page, (await syntheticImages(page))[0]);
+  for (const height of [600, 960]) {
+    await page.setViewportSize({ width: 360, height });
+    for (const open of [false, true]) {
+      if (open) await wallet.click();
+      await page.mouse.move(0, 0);
+      const { width, height: h } = await wallet.boundingBox();
+      assert.ok(Math.abs(width / h - 8 / 7) < 0.01, `${width} × ${h}`);
+      if (open) await wallet.click();
+    }
+  }
+});
+
+test("folder votes once per product, ignores plain backgrounds and recolors on removal", async (t) => {
+  const { page, network, errors } = await openPanel(t, 360, 820);
+  const photos = await page.evaluate(() => ["red", "red", "blue"].map((color, i) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 160;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, 160, 160);
+    ctx.fillStyle = color;
+    ctx.fillRect(55 - i * 3, 18, 50 + i * 6, 124);
+    return canvas.toDataURL();
+  }));
+  const wallet = page.locator(".wallet");
+  const waitColor = (expected) => page.waitForFunction(color =>
+    document.querySelector(".wallet").style.getPropertyValue("--folder-color") === color, expected);
+  for (const [i, photo] of photos.entries()) {
+    await dropPacketImage(page, photo);
+    await wallet.locator(".folder-fan img").nth(i).waitFor();
+  }
+  await waitColor("#ff706b");
+  await page.reload();
+  await waitColor("#ff706b");
+  await wallet.click();
+  await page.getByLabel("Remove item 3").click();
+  await waitColor("#639fff");
+  await page.getByLabel("Remove item 2").click();
+  await page.getByLabel("Remove item 1").click();
+  await waitColor("");
+  assert.equal(network.length, 0);
+  assert.deepEqual(errors, []);
+});
+
+test("folder floats photos, respects reduced motion and restores focus on Escape", async (t) => {
+  const { page, errors } = await openPanel(t);
+  const toggle = page.getByLabel("Open packet");
+  await toggle.click();
+  await page.getByText("Add or drop an image into My packet.").waitFor();
+  await toggle.click();
+  await dropPacketImage(page, (await syntheticImages(page))[0]);
+  await toggle.click();
+  await page.mouse.move(0, 0);
+  const card = page.locator(".tray .card");
+  await page.waitForFunction(() => {
+    const photo = document.querySelector(".tray .card");
+    return Math.abs(parseFloat(photo.style.translate)) > 0.1;
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.waitForFunction(() => !document.querySelector(".tray .card").style.translate);
+  await page.getByLabel("Apply item 1").press("Escape");
+  await card.waitFor({ state: "hidden" });
+  assert.ok(await toggle.evaluate((el) => el === document.activeElement));
+  await toggle.press("Enter");
+  await page.getByLabel("Remove item 1").click();
+  await page.getByText("Add or drop an image into My packet.").waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test("packet previews are local, double-click is safe with or without a model", async (t) => {
+  const { page, network } = await openPanel(t, 360, 820);
+  const evidence = resolve(".wxt/vton-polish-evidence");
+  mkdirSync(evidence, { recursive: true });
+  const images = await syntheticImages(page);
+
+  assert.equal(await page.getByRole("heading", { name: "Model" }).count(), 0);
+  assert.equal(
+    await page.getByRole("button", { name: "Upload a model" }).count(),
+    1,
+  );
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: resolve(evidence, "empty-360.png") });
+  await page.setViewportSize({ width: 400, height: 860 });
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: resolve(evidence, "empty-400.png") });
+  await dropPacketImage(page, images[0]);
+  await page.getByLabel("Open packet").click();
+
+  await page.getByLabel("Apply item 1").dblclick();
+  await page.getByRole("dialog").waitFor();
+  await page.getByRole("heading", { name: "Preview", exact: true }).waitFor();
+  await page
+    .getByText("Your original stays in My packet.", { exact: true })
+    .waitFor();
+  assert.equal(network.length, 0);
+  assert.equal(await page.getByRole("alert").count(), 0);
+  await page.setViewportSize({ width: 360, height: 820 });
+  await page.waitForTimeout(350);
+  const previewPhoto = await page
+    .locator(".inspector-photo-frame")
+    .boundingBox();
+  assert.ok(previewPhoto && previewPhoto.width > 0.78 * 360);
+  await page.screenshot({ path: resolve(evidence, "preview-360.png") });
+  await page.setViewportSize({ width: 400, height: 860 });
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: resolve(evidence, "preview-400.png") });
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  assert.equal(
+    await page.evaluate(() =>
+      document.activeElement?.getAttribute("aria-label"),
+    ),
+    "Apply item 1",
+  );
+  await page.getByRole("button", { name: "Preview item 1" }).click();
+  await page.getByRole("dialog").waitFor();
+  assert.equal(network.length, 0);
+  await page.getByRole("button", { name: "Close preview" }).click();
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+
+  const modelFile = {
+    name: "synthetic-model.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(images[1].split(",")[1], "base64"),
+  };
+  await page.getByLabel("Model file").setInputFiles(modelFile);
+  await page.getByAltText("Model photo").waitFor();
+  const apply = page.getByLabel("Apply item 1");
+  const stageBefore = await page.locator(".canvas").boundingBox();
+  await apply.click();
+  await page.getByText("Render scene", { exact: true }).waitFor();
+  const stageSelected = await page.locator(".canvas").boundingBox();
+  await page.waitForTimeout(350);
+  const stageAfter = await page.locator(".canvas").boundingBox();
+  assert.ok(
+    stageBefore &&
+      stageSelected &&
+      stageAfter &&
+      Math.abs(stageAfter.y - stageBefore.y) < 1 &&
+      Math.abs(stageAfter.y - stageSelected.y) < 1,
+  );
+  assert.equal(await apply.isDisabled(), false);
+  await apply.dblclick();
+  await page.getByRole("dialog").waitFor();
+  assert.equal(network.length, 0);
+  assert.equal(await page.getByRole("alert").count(), 0);
+  await page.getByRole("button", { name: "Close preview" }).click();
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  assert.deepEqual(network, []);
+});
+
+test("object inventory requires both keys and malformed Muse JSON never reaches fal", async (t) => {
+  const missing = await openPanel(t);
+  const images = await syntheticImages(missing.page);
+  await dropPacketImage(missing.page, images[0]);
+  await missing.page.getByLabel("Open packet").click();
+  await missing.page.getByLabel("Apply item 1").dblclick();
+  await missing.page.getByRole("dialog").waitFor();
+  await missing.page.getByRole("button", { name: "Extract objects" }).click();
+  await missing.page
+    .getByRole("alert")
+    .filter({ hasText: "Add both your Meta Model and fal.ai API keys" })
+    .waitFor();
+  assert.equal(missing.network.length, 0);
+  await missing.page.getByRole("button", { name: "Open Settings" }).click();
+  await missing.page.locator("#fal-key").waitFor({ state: "visible" });
+  assert.equal(missing.network.length, 0);
+
+  const malformed = await openPanel(t);
+  const malformedImages = await syntheticImages(malformed.page);
+  await dropPacketImage(malformed.page, malformedImages[0]);
+  const keys = await saveTestKeys(malformed.page);
+  let museRequests = 0;
+  let falRequests = 0;
+  await malformed.page.route("https://api.meta.ai/**", async (route) => {
+    museRequests++;
+    assert.equal(
+      route.request().headers().authorization,
+      `Bearer ${keys.museKey}`,
+    );
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        choices: [
+          {
+            message: {
+              content:
+                '```json\n{"items":[{"name":"","detail":"missing name","inferred":false}]}\n```',
+            },
+          },
+        ],
+      }),
+    });
+  });
+  await malformed.page.route("https://fal.run/**", async (route) => {
+    falRequests++;
+    await route.fulfill({ status: 500, body: "Should not be called." });
+  });
+  await malformed.page.getByLabel("Open packet").click();
+  await malformed.page.getByLabel("Apply item 1").dblclick();
+  await malformed.page.getByRole("dialog").waitFor();
+  await malformed.page.getByRole("button", { name: "Extract objects" }).click();
+  await malformed.page
+    .getByRole("alert")
+    .filter({ hasText: "unusable inventory" })
+    .waitFor();
+  assert.equal(museRequests, 1);
+  assert.equal(falRequests, 0);
+  assert.equal(
+    new URL(malformed.network[0].url()).origin,
+    "https://api.meta.ai",
+  );
+  assert.deepEqual(malformed.errors, []);
+});
+
+test("five-piece extraction confirms each fal edit, preserves partial success and saves once", async (t) => {
+  const { page, network, errors } = await openPanel(t, 360, 820);
+  const evidence = resolve(".wxt/vton-polish-evidence");
+  mkdirSync(evidence, { recursive: true });
+  const images = await syntheticImages(page);
+  const sourceFixture = images[0];
+  const modelFixture = images[1];
+  await dropPacketImage(page, sourceFixture);
+  const keys = await saveTestKeys(page);
+  const modelFile = {
+    name: "synthetic-model.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(modelFixture.split(",")[1], "base64"),
+  };
+  await page.getByLabel("Model file").setInputFiles(modelFile);
+
+  const pieces = [
+    {
+      name: "Silk scarf",
+      detail: "Ivory silk scarf tied at the neck with a short draped tail",
+      inferred: false,
+    },
+    {
+      name: "Espresso wool coat",
+      detail: "Long dark brown wool coat with a double-breasted front",
+      inferred: false,
+    },
+    {
+      name: "Gold chain belt",
+      detail: "Fine gold chain at the waist, partly hidden beneath the coat",
+      inferred: true,
+    },
+    {
+      name: "Tortoiseshell sunglasses",
+      detail: "Dark amber eyewear resting above the eyes",
+      inferred: false,
+    },
+    {
+      name: "Oxblood shoulder bag",
+      detail: "Small oxblood leather bag carried at the left hip",
+      inferred: false,
+    },
+  ];
+  const providerOrder = [];
+  const museCalls = [];
+  const falCalls = [];
+  let sourcePhoto = "";
+  let beltFailed = false;
+  await page.route("https://api.meta.ai/**", async (route) => {
+    const request = route.request();
+    const body = request.postDataJSON();
+    assert.equal(request.url(), "https://api.meta.ai/v1/chat/completions");
+    assert.equal(request.headers().authorization, `Bearer ${keys.museKey}`);
+    assert.equal(body.model, "muse-ember-1.1");
+    assert.ok(!JSON.stringify(body).includes(keys.museKey));
+    const content = body.messages[1].content;
+    if (content.at(-1)?.text === "Inventory the products in the first image.") {
+      providerOrder.push("muse-inventory");
+      museCalls.push(body);
+      assert.match(body.messages[0].content, /Inventory every distinct/);
+      assert.equal(content.length, 2);
+      assert.equal(content[0].type, "image_url");
+      assert.equal(
+        content[0].image_url.url.startsWith("data:image/jpeg;base64,"),
+        true,
+      );
+      sourcePhoto = content[0].image_url.url;
+      await route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: `\`\`\`json\n${JSON.stringify({ items: [...pieces, { ...pieces[0] }] })}\n\`\`\``,
+              },
+            },
+          ],
+        }),
+      });
+      return;
+    }
+    providerOrder.push("muse-tryon");
+    museCalls.push(body);
+    assert.equal(
+      body.messages[1].content.filter((part) => part.type === "image_url")
+        .length,
+      2,
+    );
+    assert.equal(
+      body.messages[0].content.includes("first image is the person"),
+      true,
+    );
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        choices: [
+          {
+            message: {
+              content:
+                '{"mode":"Wear","prompt":"Dress the first image in the second image garment with natural folds and lighting."}',
+            },
+          },
+        ],
+      }),
+    });
+  });
+  await page.route("https://fal.run/**", async (route) => {
+    const request = route.request();
+    const body = request.postDataJSON();
+    falCalls.push(body);
+    assert.equal(
+      request.url(),
+      "https://fal.run/blackforestlabs/flux-3/klein/edit-image",
+    );
+    assert.equal(request.headers().authorization, `Key ${keys.falKey}`);
+    assert.equal(body.num_images, 1);
+    assert.equal(body.sync_mode, true);
+    assert.equal(body.output_format, "png");
+    assert.equal(body.enable_safety_checker, true);
+    assert.ok(!JSON.stringify(body).includes(keys.falKey));
+    if (body.image_urls.length === 1) {
+      providerOrder.push("fal-isolate");
+      assert.equal(body.image_urls[0], sourcePhoto);
+      assert.match(
+        body.prompt,
+        /^A clean studio product photograph of only the /,
+      );
+      assert.match(
+        body.prompt,
+        /Reconstruct hidden or cropped sections plausibly/,
+      );
+      const callNumber = falCalls.filter(
+        (call) => call.image_urls.length === 1,
+      ).length;
+      const pieceIndex = pieces.findIndex((piece) =>
+        body.prompt.includes(piece.name),
+      );
+      if (callNumber === 3 && !beltFailed) {
+        beltFailed = true;
+        await route.fulfill({
+          contentType: "application/json",
+          body: JSON.stringify({
+            images: [
+              {
+                url: images[pieceIndex + 2],
+                has_nsfw_concepts: [true],
+              },
+            ],
+          }),
+        });
+        return;
+      }
+      await route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          images: [{ url: images[pieceIndex + 2] }],
+        }),
+      });
+      return;
+    }
+    providerOrder.push("fal-tryon");
+    assert.equal(body.image_urls.length, 2);
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ images: [{ url: images[5] }] }),
+    });
+  });
+
+  await page.getByLabel("Open packet").click();
+  await page.getByLabel("Apply item 1").dblclick();
+  await page.getByRole("dialog").waitFor();
+  await page.setViewportSize({ width: 360, height: 820 });
+  await page.waitForTimeout(300);
+  const previewPhoto = await page
+    .locator(".inspector-photo-frame")
+    .boundingBox();
+  assert.ok(previewPhoto && previewPhoto.width > 0.78 * 360);
+  await page.screenshot({
+    path: resolve(evidence, "inventory-preview-360.png"),
+  });
+  await page.setViewportSize({ width: 400, height: 860 });
+  await page.waitForTimeout(150);
+  await page.screenshot({
+    path: resolve(evidence, "inventory-preview-400.png"),
+  });
+  await page.getByRole("button", { name: "Extract objects" }).click();
+  await page.getByText("5 pieces", { exact: true }).waitFor();
+  assert.equal(await page.locator(".piece-row").count(), 5);
+  assert.equal(await page.getByText("Estimated details").count(), 1);
+  const details = page.locator(".piece-details").first();
+  await details.locator("summary").click();
+  assert.equal(await details.evaluate((node) => node.open), true);
+  await page.getByText("5 selected", { exact: true }).waitFor();
+  await details.locator("summary").press("Enter");
+  assert.equal(await details.evaluate((node) => node.open), false);
+  assert.equal(await page.locator(".packet-drop-target").count(), 0);
+  assert.equal(
+    await page.getByRole("button", { name: /Save selected/ }).count(),
+    0,
+  );
+  await page.getByRole("button", { name: "Clear selection" }).click();
+  await page.getByText("0 selected", { exact: true }).waitFor();
+  assert.equal(falCalls.length, 0);
+  await page.getByRole("button", { name: "Select all" }).click();
+  await page.getByText("5 selected", { exact: true }).waitFor();
+  assert.equal(museCalls.length, 1);
+  assert.equal(falCalls.length, 0);
+  assert.equal(providerOrder.join(","), "muse-inventory");
+
+  await page.setViewportSize({ width: 360, height: 600 });
+  const shortDialog = await page.locator(".inspector-dialog").boundingBox();
+  const shortFooter = await page.locator(".inspector-footer").boundingBox();
+  assert.ok(
+    shortDialog &&
+      shortFooter &&
+      shortFooter.y >= shortDialog.y &&
+      shortFooter.y + shortFooter.height <= shortDialog.y + shortDialog.height,
+  );
+  assert.ok(
+    (await page.locator(".piece-list").evaluate((list) => list.clientHeight)) >
+      0,
+  );
+  await page.screenshot({
+    path: resolve(evidence, "inventory-review-360x600.png"),
+  });
+  await page.setViewportSize({ width: 360, height: 820 });
+  await page.waitForTimeout(180);
+
+  const resultsDialog = await page.locator(".inspector-dialog").boundingBox();
+  assert.ok(
+    resultsDialog &&
+      resultsDialog.y >= 0 &&
+      resultsDialog.y + resultsDialog.height <= 820,
+  );
+  await page.screenshot({
+    path: resolve(evidence, "inventory-review-360.png"),
+  });
+  await page.setViewportSize({ width: 400, height: 860 });
+  await page.waitForTimeout(150);
+  await page.screenshot({
+    path: resolve(evidence, "inventory-review-400.png"),
+  });
+  await page.getByText(/Potential fal\.ai charges: 5 image edits/).waitFor();
+  const generate = page.getByRole("button", { name: "Generate 5 images" });
+  assert.match(
+    await generate.getAttribute("data-agent-confirm"),
+    /5 image edits/,
+  );
+  assert.equal(falCalls.length, 0);
+  await generate.click();
+  await page.getByText("5 images processed.", { exact: true }).waitFor();
+  assert.equal(
+    falCalls.filter((call) => call.image_urls.length === 1).length,
+    5,
+  );
+  await page
+    .getByRole("alert")
+    .filter({ hasText: "fal.ai flagged this image" })
+    .waitFor();
+  assert.equal(await page.getByText(/Failed · select to retry/).count(), 1);
+  assert.equal(await page.getByText(/Ready · drag to packet/).count(), 4);
+
+  const retry = page.getByRole("button", { name: "Retry 1 missing image" });
+  assert.match(
+    await retry.getAttribute("data-agent-confirm"),
+    /Potential fal\.ai charges: 1 image edit/,
+  );
+  await retry.click();
+  await page.getByText("1 image processed.", { exact: true }).waitFor();
+  assert.equal(
+    falCalls.filter((call) => call.image_urls.length === 1).length,
+    6,
+  );
+  assert.equal(await page.getByText(/Failed · select to retry/).count(), 0);
+  assert.equal(await page.locator(".piece-row img").count(), 5);
+  await page
+    .locator(".piece-row img")
+    .evaluateAll((imgs) =>
+      Promise.all(imgs.map((image) => image.decode().catch(() => undefined))),
+    );
+  await page.waitForTimeout(150);
+
+  await page.setViewportSize({ width: 360, height: 820 });
+  const isolatedDialog = await page.locator(".inspector-dialog").boundingBox();
+  const stickyFooter = await page.locator(".inspector-footer").boundingBox();
+  const statusRow = await page.locator(".inventory-progress").boundingBox();
+  assert.ok(
+    isolatedDialog &&
+      stickyFooter &&
+      stickyFooter.y >= isolatedDialog.y &&
+      stickyFooter.y + stickyFooter.height <=
+        isolatedDialog.y + isolatedDialog.height,
+  );
+  assert.ok(
+    isolatedDialog &&
+      statusRow &&
+      statusRow.y >= isolatedDialog.y &&
+      statusRow.y + statusRow.height <=
+        isolatedDialog.y + isolatedDialog.height,
+  );
+  assert.ok(
+    (await page.locator(".piece-list").evaluate((list) => list.clientHeight)) >
+      0,
+  );
+  await page.screenshot({
+    path: resolve(evidence, "isolated-results-360.png"),
+  });
+  await page.setViewportSize({ width: 400, height: 860 });
+  await page.waitForTimeout(150);
+  await page.screenshot({
+    path: resolve(evidence, "isolated-results-400.png"),
+  });
+
+  await page.getByRole("button", { name: "Select Gold chain belt" }).click();
+  await page
+    .getByRole("button", { name: "Select Tortoiseshell sunglasses" })
+    .click();
+  await page
+    .getByRole("button", { name: "Select Oxblood shoulder bag" })
+    .click();
+  await page
+    .locator(".piece-row")
+    .nth(0)
+    .locator("img")
+    .dragTo(page.locator(".packet-drop-target"));
+  await page
+    .getByRole("status")
+    .filter({ hasText: "Saved 2 images to My packet." })
+    .waitFor();
+  await page.getByText("0 selected", { exact: true }).waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: "Select Silk scarf" }).isDisabled(),
+    true,
+  );
+  await page
+    .getByRole("button", { name: "Select Oxblood shoulder bag" })
+    .click();
+  const saveOne = page.getByRole("button", { name: "Save selected · 1" });
+  await saveOne.focus();
+  await page.keyboard.press("Enter");
+  await page
+    .getByRole("status")
+    .filter({ hasText: "Saved 1 image to My packet." })
+    .waitFor();
+  await page.getByText("0 selected", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Save selected · 0" }).waitFor();
+  assert.equal(await page.locator(".tray .card").count(), 4);
+  assert.equal(providerOrder.length, 7);
+
+  await page.setViewportSize({ width: 360, height: 820 });
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  await page.getByText("Close packet", { exact: true }).waitFor();
+  await page.waitForTimeout(240);
+  await page.screenshot({ path: resolve(evidence, "packet-360.png") });
+  await page.setViewportSize({ width: 400, height: 860 });
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: resolve(evidence, "packet-400.png") });
+  await page.getByLabel("Open packet").click();
+  await page.getByText("Open packet", { exact: true }).waitFor();
+  await page.waitForTimeout(220);
+  await page.screenshot({ path: resolve(evidence, "packet-closed-400.png") });
+  await page.setViewportSize({ width: 360, height: 820 });
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: resolve(evidence, "packet-closed-360.png") });
+  await page.setViewportSize({ width: 400, height: 860 });
+  await page.waitForTimeout(150);
+  await page.getByLabel("Open packet").click();
+  await page.locator(".tray .card").first().waitFor();
+  const packetSources = await page
+    .locator(".tray .card img")
+    .evaluateAll((imgs) => imgs.map((image) => image.getAttribute("src")));
+  assert.equal(packetSources.length, 4);
+  assert.equal(new Set(packetSources).size, 4);
+  assert.ok(packetSources.includes(sourcePhoto));
+  await page.reload();
+  await page.getByText("Drop a model here").waitFor();
+  await page.getByLabel("Open packet").click();
+  await page.locator(".tray .card").first().waitFor();
+  assert.equal(await page.locator(".tray .card").count(), 4);
+  await page.getByLabel("Model file").setInputFiles(modelFile);
+  await page.getByLabel("Apply item 1").waitFor();
+  await page.getByLabel("Apply item 1").click();
+  await page.getByText("Render scene", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Render scene" }).click();
+  await page.getByAltText("Edited scene").waitFor();
+
+  assert.equal(museCalls.length, 2);
+  assert.equal(
+    falCalls.filter((call) => call.image_urls.length === 1).length,
+    6,
+  );
+  assert.equal(
+    falCalls.filter((call) => call.image_urls.length === 2).length,
+    1,
+  );
+  assert.deepEqual(providerOrder, [
+    "muse-inventory",
+    "fal-isolate",
+    "fal-isolate",
+    "fal-isolate",
+    "fal-isolate",
+    "fal-isolate",
+    "fal-isolate",
+    "muse-tryon",
+    "fal-tryon",
+  ]);
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+    400,
+  );
+  for (const request of network) {
+    const origin = new URL(request.url()).origin;
+    assert.ok(["https://fal.run", "https://api.meta.ai"].includes(origin));
+    assert.ok(!request.url().includes(keys.falKey));
+    assert.ok(!request.url().includes(keys.museKey));
+  }
+  assert.deepEqual(errors, []);
+});
+
+test("closing during object generation prevents the next fal request", async (t) => {
+  const { page, network, errors } = await openPanel(t);
+  const images = await syntheticImages(page);
+  await dropPacketImage(page, images[0]);
+  const keys = await saveTestKeys(page);
+  let falCalls = 0;
+  let signalFalStarted;
+  const falStarted = new Promise((resolve) => {
+    signalFalStarted = resolve;
+  });
+  await page.route("https://api.meta.ai/**", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        choices: [
+          {
+            message: {
+              content:
+                '{"items":[{"name":"Silk scarf","detail":"Ivory silk scarf tied at the neck with a short draped tail","inferred":false},{"name":"Espresso wool coat","detail":"Long dark brown wool coat with a double-breasted front","inferred":false},{"name":"Gold chain belt","detail":"Fine gold chain at the waist beneath the coat","inferred":true}]}',
+            },
+          },
+        ],
+      }),
+    }),
+  );
+  await page.route("https://fal.run/**", async (route) => {
+    falCalls++;
+    if (falCalls === 1) signalFalStarted();
+    assert.equal(route.request().headers().authorization, `Key ${keys.falKey}`);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    try {
+      await route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({ images: [{ url: images[3] }] }),
+      });
+    } catch {
+      // The dialog's abort signal can close the in-flight mock route.
+    }
+  });
+  await page.getByLabel("Open packet").click();
+  await page.getByLabel("Apply item 1").dblclick();
+  await page.getByRole("dialog").waitFor();
+  await page.getByRole("button", { name: "Extract objects" }).click();
+  await page.getByText("3 pieces", { exact: true }).waitFor();
+  await page.getByText(/Stop prevents future requests/).waitFor();
+  await page.getByRole("button", { name: "Generate 3 images" }).click();
+  await falStarted;
+  assert.equal(falCalls, 1);
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  await page.waitForTimeout(800);
+  assert.equal(falCalls, 1);
+  assert.equal(
+    network.filter((request) => request.url().startsWith("https://fal.run/"))
+      .length,
+    1,
+  );
+  assert.deepEqual(errors, []);
+});
+
+test("Stop keeps completed images, saves them, and prevents queued requests", async (t) => {
+  const { page, network, errors } = await openPanel(t);
+  const images = await syntheticImages(page);
+  await dropPacketImage(page, images[0]);
+  const keys = await saveTestKeys(page);
+  let falCalls = 0;
+  let signalSecondStarted;
+  let releaseSecond;
+  const secondStarted = new Promise((resolve) => {
+    signalSecondStarted = resolve;
+  });
+  const secondRelease = new Promise((resolve) => {
+    releaseSecond = resolve;
+  });
+  await page.route("https://api.meta.ai/**", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        choices: [
+          {
+            message: {
+              content:
+                '{"items":[{"name":"Silk scarf","detail":"Ivory silk scarf tied at the neck with a short draped tail","inferred":false},{"name":"Espresso wool coat","detail":"Long dark brown wool coat with a double-breasted front","inferred":false},{"name":"Gold chain belt","detail":"Fine gold chain at the waist beneath the coat","inferred":true}]}',
+            },
+          },
+        ],
+      }),
+    }),
+  );
+  await page.route("https://fal.run/**", async (route) => {
+    falCalls++;
+    assert.equal(route.request().headers().authorization, `Key ${keys.falKey}`);
+    if (falCalls === 1) {
+      await route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({ images: [{ url: images[3] }] }),
+      });
+      return;
+    }
+    if (falCalls === 2) signalSecondStarted();
+    await secondRelease;
+    try {
+      await route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({ images: [{ url: images[4] }] }),
+      });
+    } catch {
+      // The request may already have been aborted by Stop.
+    }
+  });
+  await page.getByLabel("Open packet").click();
+  await page.getByLabel("Apply item 1").dblclick();
+  await page.getByRole("dialog").waitFor();
+  await page.getByRole("button", { name: "Extract objects" }).click();
+  await page.getByText("3 pieces", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Generate 3 images" }).click();
+  await secondStarted;
+  await page
+    .getByText("Creating 2 of 3: Espresso wool coat", { exact: true })
+    .waitFor();
+  assert.equal(falCalls, 2);
+  assert.equal(
+    await page.getByRole("button", { name: "Stop generation" }).count(),
+    1,
+  );
+  assert.equal(
+    await page.getByRole("button", { name: /Generate|Retry/ }).count(),
+    0,
+  );
+  assert.equal(await page.getByText("Ready · drag to packet").count(), 1);
+  await page
+    .getByText("Closing discards unsaved images.", { exact: true })
+    .waitFor();
+  await page.getByRole("button", { name: "Stop generation" }).click();
+  releaseSecond();
+  await page
+    .getByText("Stopped. Completed images are still available to save.", {
+      exact: true,
+    })
+    .waitFor();
+  assert.equal(
+    await page.getByText("Not generated yet", { exact: true }).count(),
+    2,
+  );
+  await page
+    .getByText("Closing discards unsaved images.", { exact: true })
+    .waitFor();
+  await page.getByRole("button", { name: "Save selected · 1" }).waitFor();
+  await page.waitForTimeout(150);
+  assert.equal(falCalls, 2);
+  await page.getByRole("button", { name: "Save selected · 1" }).click();
+  await page
+    .getByRole("status")
+    .filter({ hasText: "Saved 1 image to My packet." })
+    .waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: "Select Silk scarf" }).isDisabled(),
+    true,
+  );
+  assert.equal(
+    network.filter((request) => request.url().startsWith("https://fal.run/"))
+      .length,
+    2,
+  );
+  assert.deepEqual(errors, []);
+});

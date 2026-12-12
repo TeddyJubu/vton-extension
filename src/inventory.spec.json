@@ -1,0 +1,42 @@
+{
+  "root": "PieceList",
+  "components": {
+    "PieceList": {
+      "signature": "PieceList(indices: number[])",
+      "description": "Renders the locally identified product rows by index."
+    }
+  },
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "PieceList": {
+        "$ref": "#/$defs/PieceList"
+      }
+    },
+    "required": [
+      "PieceList"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "PieceList": {
+        "type": "object",
+        "properties": {
+          "indices": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          }
+        },
+        "required": [
+          "indices"
+        ],
+        "additionalProperties": false,
+        "description": "Renders the locally identified product rows by index."
+      }
+    }
+  }
+}
