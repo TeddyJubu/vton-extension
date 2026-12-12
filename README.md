@@ -70,4 +70,12 @@ npx openui generate src/library.tsx --export studio -o src/studio.txt
 npx openui generate src/library.tsx --export inventory -o src/inventory.txt
 ```
 
+### Arc components
+
+`src/components/arc/` holds the free (MIT) components and blocks from [Arc](https://uiarc.dev). No screen uses them yet, so they add nothing to the build. Each item's docs are at `https://uiarc.dev/components/<name>/markdown`.
+
+- Arc needs its tokens: import `src/components/arc/foundation.css` with the first component you use. It sets `--surface` and focus outlines for the whole page, so check the panel's own controls afterwards.
+- Use UI-SDK, not Arc, for controls the agent reads or drives.
+- Add or update an item with `npx shadcn@latest add @uiarc/<name>`. Updating `changelog-feed`, `newsletter-signup` or `site-header` brings back a `next/image` import; replace it with `ArcImage` from `lib/arc-provider`.
+
 This build stores provider keys and photos locally. It is a generative editing tool, not a fit, measurement or product-authenticity guarantee.
