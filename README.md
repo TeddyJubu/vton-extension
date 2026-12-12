@@ -22,6 +22,12 @@ Open `chrome://extensions`, turn on Developer mode, choose **Load unpacked**, an
 5. Dragging a checked generated piece into **My packet** saves the whole checked group; dragging an unchecked generated piece saves only that image. You can also use the keyboard-accessible **Save selected** button. Saved pieces are removed from the selection. The original packet photo stays unchanged.
 6. In **Settings**, save your own keys. Object identification requires both a Meta Model API key and a fal.ai API key. For ordinary try-on rendering, fal.ai is required and Meta is optional; without Meta, VTON uses its fixed styling instruction.
 
+### Edit by comment
+
+Select the comment icon beside **Replace**, then click a spot in the visible photo. Click again to reposition the pin, or use arrow keys on the photo (Shift for finer movement). Enter an instruction such as “Change this dress to red” or “Remove this chair.” Press **Enter** or the send arrow to submit one edit. Escape cancels a draft. Render or cancel any queued packet items before entering comment mode.
+
+Placing a pin is local. On submission, Muse (if configured) receives a marked copy and the instruction to identify the target, then fal.ai receives the clean photo and the resulting edit prompt. Without Muse, fal.ai receives the clean photo, a marked reference and the instruction. The pin guides interpretation, not a precise mask. Charges may apply even if you cancel after sending. Compare or undo the result as with a packet render.
+
 ## Provider calls, cost and limits
 
 - Object inventory calls `https://api.meta.ai/v1/chat/completions` with `muse-ember-1.1` once per **Extract objects** action. It sends the original image once. It may incur a charge under the Meta Model API account.

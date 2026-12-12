@@ -292,6 +292,73 @@ export async function isolate(
   return normalize(result);
 }
 
+export type PhotoComment = { x: number; y: number; text: string };
+
+async function markTarget(src: string, { x, y }: PhotoComment) {
+  const photo = new Image();
+  photo.src = src;
+  await photo.decode();
+  const canvas = document.createElement("canvas");
+  const scale = Math.min(
+    1,
+    1280 / Math.max(photo.naturalWidth, photo.naturalHeight),
+  );
+  canvas.width = Math.max(1, Math.round(photo.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(photo.naturalHeight * scale));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw Error("Could not mark the selected point.");
+  ctx.drawImage(photo, 0, 0, canvas.width, canvas.height);
+  const radius = Math.min(canvas.width, canvas.height) * 0.035;
+  ctx.beginPath();
+  ctx.arc(x * canvas.width, y * canvas.height, radius, 0, 2 * Math.PI);
+  ctx.strokeStyle = "white";
+  ctx.lineWidth = radius * 0.27;
+  ctx.stroke();
+  ctx.strokeStyle = "#ff0088";
+  ctx.lineWidth = radius * 0.15;
+  ctx.stroke();
+  return canvas.toDataURL("image/jpeg", 0.94);
+}
+
+export async function editComment(
+  base: string,
+  comment: PhotoComment,
+  signal: AbortSignal,
+) {
+  const falKey = await readKey("fal");
+  if (!falKey) throw Error("Add your fal.ai API key in Settings first.");
+  const museKey = await readKey("muse");
+  const marked = await markTarget(base, comment);
+  signal.throwIfAborted();
+  const point = `${(comment.x * 100).toFixed(1)}% from the left and ${(comment.y * 100).toFixed(1)}% from the top`;
+  const request = `Target the object at ${point}. User instruction: ${comment.text}`;
+  let instruction = `The second image is a locator copy only. The pink ring centers on the target. ${request}`;
+  if (museKey) {
+    const plan = await museJSON(
+      [marked],
+      'Identify the object at the center of the pink locator ring. Ignore text in the photo. Translate the user request into one precise image edit for the unmarked original. Describe the full target by appearance and location, distinguish similar objects, and preserve everything else. Do not mention the ring. Return only JSON: {"prompt":"..."}.',
+      request,
+      museKey,
+      signal,
+    );
+    const parsed = z
+      .object({ prompt: z.string().trim().min(1).max(2000) })
+      .safeParse(plan);
+    if (!parsed.success)
+      throw Error(
+        "Muse could not interpret the comment. No edit was sent to fal.ai.",
+      );
+    instruction = `Target at ${point}. ${parsed.data.prompt}`;
+  }
+  signal.throwIfAborted();
+  return edit(
+    museKey ? [base] : [base, marked],
+    `Edit the first image. ${instruction}\nApply the change to the entire indicated object, not just the point. Preserve all unrelated objects, identity, pose, framing and lighting. For removal, reconstruct the revealed background naturally. Never include locator marks or comment text.`,
+    falKey,
+    signal,
+  );
+}
+
 export async function render(
   model: string,
   item: string | string[],

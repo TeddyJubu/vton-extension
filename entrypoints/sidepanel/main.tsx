@@ -5,6 +5,7 @@ import { observe } from "@ui-sdk/react/observe";
 import { Toggle } from "@ui-sdk/react/toggle";
 import {
   Download,
+  MessageSquarePlus,
   Expand,
   Plus,
   Settings as SettingsIcon,
@@ -36,6 +37,8 @@ import {
 import { placement, Slots, studio } from "../../src/library";
 import {
   maxSceneItems,
+  editComment,
+  type PhotoComment,
   readKey,
   saveKey,
   removeKey,
@@ -46,6 +49,7 @@ import UploadOrb from "./UploadOrb";
 import "./style.css";
 import FolderFloat from "./FolderFloat";
 import { outfitColor } from "./folderColor";
+import { CommentEditor } from "./CommentEditor";
 
 const agent = createAgent({
   allow: (step) => !step.confirm && step.action === "setPressed",
@@ -150,6 +154,8 @@ function App() {
   const [preview, setPreview] = useState(false);
   const visiblePhoto = preview ? result : model;
   const [accent, setAccent] = useState<string>();
+  const photoRef = useRef<HTMLImageElement>(null);
+  const [commentPhoto, setCommentPhoto] = useState<HTMLImageElement>();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<Error>();
   const [accessModel, setAccessModel] = useState(false);
@@ -175,6 +181,7 @@ function App() {
     controller.current?.abort();
     controller.current = null;
     setSelected([]);
+    setCommentPhoto(undefined);
     setUi("");
   }
   function inspect(item: Item) {
@@ -246,6 +253,10 @@ function App() {
     cancelPendingClick();
     if (controller.current || inspected) return;
     if (!model) return setError(Error("Add a model photo first."));
+    if (commentPhoto)
+      return setError(
+        Error("Finish or cancel your comment before adding items."),
+      );
     if (selected.some((entry) => entry.id === item.id)) return;
     if (selected.length >= maxSceneItems)
       return setError(
@@ -260,24 +271,31 @@ function App() {
     setSelected((current) => current.filter((entry) => entry.id !== id));
     setError(undefined);
   }
-  async function generate() {
-    if (!selected.length || controller.current) return;
+  async function generate(comment?: PhotoComment) {
+    if ((!comment && !selected.length) || controller.current) return;
     setError(undefined);
     cancelPendingClick();
     const job = new AbortController();
     controller.current = job;
     setUi('root = Placement("Analyze")');
     try {
-      const base = preview && result ? await normalize(result) : model;
+      const base = comment
+        ? visiblePhoto
+        : preview && result
+          ? await normalize(result)
+          : model;
       if (job.signal.aborted || controller.current !== job) return;
-      const image = await render(
-        base,
-        selected.map((item) => item.src),
-        (next) => {
-          if (!job.signal.aborted && controller.current === job) setUi(next);
-        },
-        job.signal,
-      );
+      const image = comment
+        ? await editComment(base, comment, job.signal)
+        : await render(
+            base,
+            selected.map((item) => item.src),
+            (next) => {
+              if (!job.signal.aborted && controller.current === job)
+                setUi(next);
+            },
+            job.signal,
+          );
       if (job.signal.aborted || controller.current !== job) return;
       // The agent can only stage a visible control. Commit the comparison first.
       flushSync(() => {
@@ -285,6 +303,7 @@ function App() {
         setResult(image);
         setPreview(false);
         setCompared(false);
+        setCommentPhoto(undefined);
         setSelected([]);
       });
       history.clear();
@@ -327,14 +346,37 @@ function App() {
       {model && (
         <div className="row">
           <h2>Model</h2>
-          <div data-agent-hidden="" className="row">
+          <div className="row">
+            <Toggle
+              className="comment-toggle"
+              aria-label="Comment on photo"
+              title={
+                selected.length
+                  ? "Render or cancel selected items first"
+                  : "Comment on photo"
+              }
+              disabled={!!ui || !!selected.length}
+              pressed={!!commentPhoto}
+              onPressedChange={(active) => {
+                cancelPendingClick();
+                setError(undefined);
+                const photo = photoRef.current;
+                if (active && !photo?.naturalWidth)
+                  return setError(Error("Wait for the photo to load."));
+                setCommentPhoto(active && photo ? photo : undefined);
+              }}
+            >
+              <MessageSquarePlus aria-hidden="true" />
+            </Toggle>
             <Button
+              data-agent-hidden=""
               onClick={() => modelInput.current?.click()}
               disabled={!!controller.current}
             >
               Replace
             </Button>
             <Button
+              data-agent-hidden=""
               aria-label="Clear model"
               onClick={() => {
                 revision.current++;
@@ -368,6 +410,7 @@ function App() {
         {model ? (
           <img
             key={visiblePhoto}
+            ref={photoRef}
             className="photo"
             onLoad={({ currentTarget }) =>
               setAccent(outfitColor(currentTarget))
@@ -397,11 +440,26 @@ function App() {
         )}
         {ui && (
           <div className="processing">
-            <Renderer library={placement} response={ui} isStreaming />
+            {commentPhoto ? (
+              <strong role="status">Applying your comment…</strong>
+            ) : (
+              <Renderer library={placement} response={ui} isStreaming />
+            )}
             <Button onClick={cancel}>Cancel</Button>
           </div>
         )}
       </div>
+      {commentPhoto && (
+        <CommentEditor
+          photo={commentPhoto}
+          busy={!!ui}
+          onSubmit={generate}
+          onClose={() => {
+            setCommentPhoto(undefined);
+            setError(undefined);
+          }}
+        />
+      )}
       {selected.length > 0 && !ui && (
         <div className="scene-selection">
           <div className="row">
@@ -426,13 +484,17 @@ function App() {
           <Button
             className="primary"
             data-agent-confirm={charge}
-            onClick={generate}
+            onClick={() => generate()}
           >
             Render scene
           </Button>
         </div>
       )}
-      <div id="compare" className="row" hidden={!result || !!selected.length}>
+      <div
+        id="compare"
+        className="row"
+        hidden={!result || !!selected.length || !!commentPhoto}
+      >
         <Toggle
           aria-label="Show edit"
           pressed={preview}
@@ -453,7 +515,7 @@ function App() {
           <Download />
         </a>
       </div>
-      {model && !selected.length && !ui && (
+      {model && !selected.length && !ui && !commentPhoto && (
         <p className="hint">
           {!open && items.length > 0 ? (
             <Button

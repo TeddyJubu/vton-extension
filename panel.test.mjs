@@ -346,6 +346,121 @@ test("strict MV3 panel: save, reopen, apply, confirm, compare and undo", async (
   assert.deepEqual(errors, []);
 });
 
+test("point comments target the contained photo, render on Enter and edit the current result", async (t) => {
+  const { page, network, errors } = await openPanel(t, 360, 680);
+  const images = await syntheticImages(page);
+  await saveTestKeys(page);
+  await page.getByLabel("Model file").setInputFiles({
+    name: "model.png", mimeType: "image/png",
+    buffer: Buffer.from(images[0].split(",")[1], "base64"),
+  });
+  const model = await page.getByAltText("Model photo").getAttribute("src");
+  const toggle = page.getByLabel("Comment on photo");
+  const target = page.getByLabel("Choose an edit point");
+  const input = page.getByLabel("Edit instruction");
+  await toggle.click();
+  await target.waitFor();
+  const rect = await target.boundingBox();
+  assert.ok(Math.abs(rect.width / rect.height - 0.8) < 0.01);
+  await page.locator(".canvas").click({ position: { x: 6, y: 100 } });
+  assert.equal(await page.locator(".comment-pin").count(), 0);
+  await target.click();
+  await input.fill("Change the blue to red");
+  await target.click({ position: { x: rect.width / 4, y: rect.height * 0.6 } });
+  assert.equal(await input.inputValue(), "Change the blue to red");
+  await page.setViewportSize({ width: 440, height: 760 });
+  const moved = await target.boundingBox();
+  const pin = await page.locator(".comment-pin").boundingBox();
+  assert.ok(Math.abs(pin.x + pin.width/2 - moved.x - moved.width/4) < 2);
+  assert.ok(Math.abs(pin.y + pin.height/2 - moved.y - moved.height*0.6) < 2);
+  assert.equal(network.length, 0);
+  const evidence = resolve(".wxt/vton-polish-evidence");
+  mkdirSync(evidence, { recursive: true });
+  await page.screenshot({ path: resolve(evidence, "comment.png") });
+  const muse = [], fal = [];
+  await page.route("https://api.meta.ai/**", route => {
+    muse.push(route.request().postDataJSON().messages[1].content);
+    const prompt = muse.length === 1 ? "Recolor the blue dress red." : "Remove the chair.";
+    return route.fulfill({ json: { choices: [{ message: { content: JSON.stringify({prompt}) } }] } });
+  });
+  await page.route("https://fal.run/**", route => {
+    fal.push(route.request().postDataJSON());
+    return route.fulfill({ json: { images: [{ url: images[fal.length] }] } });
+  });
+  await page.keyboard.press("Enter");
+  await page.getByAltText("Edited scene").waitFor();
+  assert.equal(muse.length, 1);
+  assert.match(muse[0][1].text, /2[45]\.\d% from the left and (59|60)\.\d% from the top.*Change the blue to red/);
+  assert.ok(muse[0][0].image_url.url !== model);
+  assert.equal(fal.length, 1);
+  assert.ok(fal[0].image_urls.length === 1 && fal[0].image_urls[0] === model);
+  assert.match(fal[0].prompt, /Recolor the blue dress red/);
+  await toggle.click();
+  await target.press("ArrowRight");
+  await target.press("Enter");
+  await input.fill("Remove that chair");
+  await page.getByLabel("Apply comment").click();
+  await page.waitForFunction(src => document.querySelector(".photo").src === src, images[2]);
+  assert.ok(fal[1].image_urls[0] === images[1]);
+  await page.getByText("Undo edit").click();
+  await page.waitForFunction(src => document.querySelector(".photo").src === src, images[1]);
+  assert.deepEqual(errors, []);
+});
+
+test("fal-only comments allow draft cancellation, retry and in-flight cancellation", async (t) => {
+  const { page, network, errors } = await openPanel(t, 360, 600);
+  const images = await syntheticImages(page);
+  await page.getByLabel("Settings").click();
+  await page.locator("#fal-key").fill("test-fal-only");
+  await page.locator("form", { has: page.locator("#fal-key") }).getByText("Save key").click();
+  await page.getByText("Key saved locally. Not yet validated.").waitFor();
+  await page.getByLabel("Settings").click();
+  await page.getByLabel("Model file").setInputFiles({
+    name: "model.png", mimeType: "image/png",
+    buffer: Buffer.from(images[0].split(",")[1], "base64"),
+  });
+  const model = await page.getByAltText("Model photo").getAttribute("src");
+  const toggle = page.getByLabel("Comment on photo");
+  const input = page.getByLabel("Edit instruction");
+  await toggle.click();
+  await input.fill("Remove this");
+  assert.ok(await page.getByLabel("Apply comment").isDisabled());
+  await input.press("Escape");
+  assert.equal(await input.count(), 0);
+  await toggle.click();
+  await page.getByLabel("Choose an edit point").click();
+  await input.fill("Remove this");
+  assert.equal(network.length, 0);
+  let payload;
+  await page.route("https://fal.run/**", route => {
+    payload = route.request().postDataJSON();
+    return route.fulfill({ status: 401, body: "unauthorized" });
+  });
+  await input.press("Enter");
+  await page.getByRole("alert").waitFor();
+  assert.equal(await input.inputValue(), "Remove this");
+  assert.equal(payload.image_urls.length, 2);
+  assert.ok(payload.image_urls[0] === model && payload.image_urls[1] !== model);
+  assert.match(payload.prompt, /Remove this/);
+  await page.getByLabel("Dismiss").click();
+  let release;
+  const hold = new Promise(resolve => { release = resolve; });
+  await page.route("https://fal.run/**", async route => {
+    await hold;
+    await route.fulfill({ json: { images: [{ url: images[1] }] } }).catch(() => {});
+  });
+  const sent = page.waitForRequest("https://fal.run/**");
+  await input.press("Enter");
+  await sent;
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  release();
+  await page.getByText("Applying your comment…").waitFor({ state: "hidden" });
+  assert.equal(network.length, 2);
+  assert.ok(await page.getByAltText("Model photo").getAttribute("src") === model);
+  assert.equal(await page.getByAltText("Edited scene").count(), 0);
+  assert.deepEqual(errors, []);
+});
+
 test("glass follows the outfit over a larger backdrop and clears with the model", async (t) => {
   const { page, network, errors } = await openPanel(t, 360, 680);
   const evidence = resolve(".wxt/vton-polish-evidence");
