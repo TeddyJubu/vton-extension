@@ -1,6 +1,7 @@
 import { CornerDownRight, MapPin, Sparkles } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { clockTime } from "../../src/format";
 import type { CommentTurn, PhotoComment } from "../../src/render";
 import { Button } from "../../src/components/ui/button";
 import { ThoughtLine } from "../../src/components/ui/thought-line";
@@ -8,6 +9,14 @@ import { PromptBar } from "../../src/components/ui/prompt-bar";
 
 const disclosure =
   "Enter sends your photo and thread context to Muse if set. Edits use fal.ai. Without Muse, every message requests an edit. Charges may apply.";
+const center = { x: 0.5, y: 0.5 };
+const moves: Record<string, [x: number, y: number] | undefined> = {
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+};
+const clamp = (value: number) => Math.max(0, Math.min(1, value));
 
 function Message({
   agent = false,
@@ -29,12 +38,7 @@ function Message({
       <div>
         <strong>{agent ? "VTON" : "You"}</strong>
         {time && (
-          <time dateTime={new Date(time).toISOString()}>
-            {new Date(time).toLocaleTimeString([], {
-              hour: "numeric",
-              minute: "2-digit",
-            })}
-          </time>
+          <time dateTime={new Date(time).toISOString()}>{clockTime(time)}</time>
         )}
         <p data-agent-secret="">{text}</p>
       </div>
@@ -129,40 +133,14 @@ export function CommentEditor({
             height: `min(100%, ${100 / ratio}cqw)`,
           }}
           onKeyDown={(event) => {
-            if (
-              !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(
-                event.key,
-              )
-            )
-              return;
+            const move = moves[event.key];
+            if (!move) return;
             event.preventDefault();
-            const { x, y } = point ?? { x: 0.5, y: 0.5 };
+            const { x, y } = point ?? center;
             const step = event.shiftKey ? 0.01 : 0.05;
             setPoint({
-              x: Math.max(
-                0,
-                Math.min(
-                  1,
-                  x +
-                    (event.key === "ArrowLeft"
-                      ? -step
-                      : event.key === "ArrowRight"
-                        ? step
-                        : 0),
-                ),
-              ),
-              y: Math.max(
-                0,
-                Math.min(
-                  1,
-                  y +
-                    (event.key === "ArrowUp"
-                      ? -step
-                      : event.key === "ArrowDown"
-                        ? step
-                        : 0),
-                ),
-              ),
+              x: clamp(x + move[0] * step),
+              y: clamp(y + move[1] * step),
             });
           }}
           onClick={(event) => {
@@ -173,7 +151,7 @@ export function CommentEditor({
                     x: (event.clientX - rect.left) / rect.width,
                     y: (event.clientY - rect.top) / rect.height,
                   }
-                : (point ?? { x: 0.5, y: 0.5 }),
+                : (point ?? center),
             );
             input.current?.focus();
           }}
@@ -211,32 +189,19 @@ export function CommentEditor({
               : "Click the photo or use arrow keys to pin."}
           </p>
           <PromptBar
-            className="comment-prompt"
-            sources={[]}
-            commands={[]}
-            models={[]}
-            efforts={[]}
-            width={400}
-            radius={14}
-            background="#ffffff"
-            color="#26262b"
-            menuBackground="#ffffff"
             placeholder={initial ? "Add a reply…" : "Add a comment…"}
             ariaLabel="Edit instruction"
             sendLabel="Apply comment"
             confirm={disclosure}
             maxLength={1000}
-            secret
             describedBy="comment-cost"
             sendEnabled={!!point}
-            clearOnSend={false}
             defaultValue={submitted}
             autoFocus={!!initial}
             inputRef={input}
-            onSend={(value) => {
-              setSubmitted(value);
-              if (!busy && point)
-                onSubmit({ x: point.x, y: point.y, text: value });
+            onSend={(text) => {
+              setSubmitted(text);
+              if (point) onSubmit({ x: point.x, y: point.y, text });
             }}
           />
           <p id="comment-cost">{disclosure}</p>

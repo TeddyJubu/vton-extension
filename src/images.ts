@@ -1,4 +1,4 @@
-import { entries, set, setMany, del } from "idb-keyval";
+import { del, entries, setMany } from "idb-keyval";
 
 export type Item = { id: string; src: string };
 export const internal = "application/x-atelier-item";
@@ -69,18 +69,8 @@ export async function collection(): Promise<Item[]> {
     .reverse()
     .map(([id, src]) => ({ id, src }));
 }
-export async function save(src: string) {
-  await set(`${Date.now()}-${crypto.randomUUID()}`, src);
-}
-export async function saveBatch(sources: string[]) {
-  if (!sources.length) return;
-  await setMany(
-    sources.map(
-      (src) =>
-        [`${Date.now()}-${crypto.randomUUID()}`, src] as [string, string],
-    ),
-  );
-}
+export const save = (...sources: string[]) =>
+  setMany(sources.map((src) => [`${Date.now()}-${crypto.randomUUID()}`, src]));
 export const remove = (id: string) => del(id);
 
 export function listen(importPhoto: (url: string, model: boolean) => void) {

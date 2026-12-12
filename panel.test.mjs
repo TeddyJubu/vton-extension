@@ -97,6 +97,65 @@ async function syntheticImages(page) {
   });
 }
 
+// A drawn figure the pose model reads as a person; `height` crops it.
+async function drawnPerson(page, height = 600, shirt = "#b33a3a") {
+  return page.evaluate(({ height, shirt }) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 300;
+    canvas.height = height;
+    const g = canvas.getContext("2d");
+    g.lineCap = g.lineJoin = "round";
+    const line = (color, width, ...points) => {
+      g.strokeStyle = color;
+      g.lineWidth = width;
+      g.beginPath();
+      for (let i = 0; i < points.length; i += 2)
+        g.lineTo(points[i], points[i + 1]);
+      g.stroke();
+    };
+    const dot = (color, x, y, rx, ry) => {
+      g.fillStyle = color;
+      g.beginPath();
+      g.ellipse(x, y, rx, ry, 0, 0, 7);
+      g.fill();
+    };
+    g.fillStyle = "#e9e9ec";
+    g.fillRect(0, 0, 300, 600);
+    const skin = "#c98f6b";
+    dot("#2a1c16", 150, 88, 34, 42);
+    line(skin, 20, 150, 120, 150, 150);
+    dot(skin, 150, 92, 25, 33);
+    dot("#1b1311", 141, 88, 3.5, 2.5);
+    dot("#1b1311", 159, 88, 3.5, 2.5);
+    line("#a86f50", 3, 150, 92, 149, 102);
+    line("#8c3f3a", 3, 142, 111, 158, 111);
+    line(skin, 17, 108, 168, 92, 240, 88, 305);
+    line(skin, 17, 192, 168, 208, 240, 212, 305);
+    line("#2c4a7c", 34, 124, 330, 122, 430, 120, 525);
+    line("#2c4a7c", 34, 176, 330, 178, 430, 180, 525);
+    line(shirt, 24, 112, 166, 98, 222);
+    line(shirt, 24, 188, 166, 202, 222);
+    g.fillStyle = shirt;
+    g.fillRect(108, 152, 84, 178);
+    dot("#222", 114, 548, 20, 10);
+    dot("#222", 186, 548, 20, 10);
+    return canvas.toDataURL("image/png");
+  }, { height, shirt });
+}
+
+const asFile = (src) => ({
+  name: "photo.png",
+  mimeType: "image/png",
+  buffer: Buffer.from(src.split(",")[1], "base64"),
+});
+
+// Only photos of people are accepted as models. 300 x 375 is a 4:5 portrait.
+async function uploadModel(page, shirt) {
+  await page
+    .getByLabel("Model file")
+    .setInputFiles(asFile(await drawnPerson(page, 375, shirt)));
+}
+
 async function dropPacketImage(page, src) {
   await page.locator(".wallet").evaluate((wallet, image) => {
     const dataTransfer = new DataTransfer();
@@ -233,7 +292,7 @@ test("strict MV3 panel: save, reopen, apply, confirm, compare and undo", async (
   }, sample);
   await page.getByText("Open packet", { exact: true }).waitFor();
   await page.reload();
-  await page.getByLabel("Model file").setInputFiles(file);
+  await uploadModel(page);
   await page.getByText("Choose from packet").click();
   const item = page.getByLabel("Apply item 1");
   await item.dragTo(page.locator(".canvas"));
@@ -325,7 +384,7 @@ test("strict MV3 panel: save, reopen, apply, confirm, compare and undo", async (
     .getByText("Key removed from this browser.", { exact: true })
     .waitFor();
   await page.reload();
-  await page.getByLabel("Model file").setInputFiles(file);
+  await uploadModel(page);
   await page.getByText("Choose from packet").click();
   await item.click();
   await page.getByText("Render scene").click();
@@ -357,10 +416,7 @@ test("point comments target the contained photo, render on Enter and edit the cu
   const { page, network, errors } = await openPanel(t, 360, 680);
   const images = await syntheticImages(page);
   await saveTestKeys(page);
-  await page.getByLabel("Model file").setInputFiles({
-    name: "model.png", mimeType: "image/png",
-    buffer: Buffer.from(images[0].split(",")[1], "base64"),
-  });
+  await uploadModel(page);
   const model = await page.getByAltText("Model photo").getAttribute("src");
   const toggle = page.getByLabel("Comment on photo");
   const target = page.getByLabel("Choose an edit point");
@@ -442,10 +498,6 @@ test("comment sessions answer questions, isolate pin context and reset on replac
   const { page, network, errors } = await openPanel(t, 360, 680);
   const images = await syntheticImages(page);
   await saveTestKeys(page);
-  const upload = (i) => page.getByLabel("Model file").setInputFiles({
-    name: "model.png", mimeType: "image/png",
-    buffer: Buffer.from(images[i].split(",")[1], "base64"),
-  });
   const requests = [];
   const answers = [
     { reply: "A warm ivory would work well with the brown skirt." },
@@ -459,7 +511,7 @@ test("comment sessions answer questions, isolate pin context and reset on replac
   });
   await page.route("https://fal.run/**", route =>
     route.fulfill({json:{images:[{url:images[1]}]}}));
-  await upload(0);
+  await uploadModel(page);
   await page.getByAltText("Model photo").waitFor();
   const toggle = page.getByLabel("Comment on photo");
   const input = page.getByLabel("Edit instruction");
@@ -494,7 +546,7 @@ test("comment sessions answer questions, isolate pin context and reset on replac
   await page.getByLabel("Cancel comment").click();
   await toggle.click();
   assert.equal(await page.locator(".comment-log article").count(), 2);
-  await upload(3);
+  await uploadModel(page, "#2f7d5b");
   await page.getByAltText("Model photo").waitFor();
   await toggle.click();
   await target.waitFor();
@@ -506,15 +558,12 @@ test("comment sessions answer questions, isolate pin context and reset on replac
 test("fal-only comments allow draft cancellation, retry and in-flight cancellation", async (t) => {
   const { page, network, errors } = await openPanel(t, 360, 600);
   const images = await syntheticImages(page);
-  await page.getByLabel("Settings").click();
+  await page.getByRole("button", { name: "Settings" }).click();
   await page.locator("#fal-key").fill("test-fal-only");
   await page.locator("form", { has: page.locator("#fal-key") }).getByText("Save key").click();
   await page.getByText("Key saved locally. Not yet validated.").waitFor();
-  await page.getByLabel("Settings").click();
-  await page.getByLabel("Model file").setInputFiles({
-    name: "model.png", mimeType: "image/png",
-    buffer: Buffer.from(images[0].split(",")[1], "base64"),
-  });
+  await page.getByRole("button", { name: "Settings" }).click();
+  await uploadModel(page);
   const model = await page.getByAltText("Model photo").getAttribute("src");
   const toggle = page.getByLabel("Comment on photo");
   const input = page.getByLabel("Edit instruction");
@@ -579,27 +628,115 @@ test("fal-only comments allow draft cancellation, retry and in-flight cancellati
   assert.deepEqual(errors, []);
 });
 
+test("recent edits stay collapsed until opened and keep that choice for later edits", async (t) => {
+  const { page, errors } = await openPanel(t, 360, 900);
+  const images = await syntheticImages(page);
+  await saveTestKeys(page);
+  await uploadModel(page);
+  await page.route("https://api.meta.ai/**", (route) =>
+    route.fulfill({
+      json: {
+        choices: [
+          { message: { content: JSON.stringify({ prompt: "Recolor it." }) } },
+        ],
+      },
+    }),
+  );
+  let edits = 0;
+  await page.route("https://fal.run/**", (route) =>
+    route.fulfill({ json: { images: [{ url: images[++edits] }] } }),
+  );
+  const edit = async (expected) => {
+    await page.getByLabel("Comment on photo").click();
+    await page.getByLabel("Choose an edit point").click();
+    await page.getByLabel("Edit instruction").fill("Recolor it");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(
+      (src) => document.querySelector(".photo").src === src,
+      expected,
+    );
+  };
+  const toggle = page.getByRole("button", { name: /^Recent edits/ });
+  const deck = page.locator(".generation-history .card-swap");
+  const evidence = resolve(".wxt/vton-polish-evidence");
+  mkdirSync(evidence, { recursive: true });
+
+  await edit(images[1]);
+  await toggle.waitFor();
+  assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+  assert.equal(await deck.count(), 0);
+  await toggle.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: resolve(evidence, "recent-closed.png") });
+
+  await toggle.press("Enter");
+  await deck.waitFor();
+  assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+  await page.screenshot({ path: resolve(evidence, "recent-open.png") });
+
+  await edit(images[2]);
+  await deck.waitFor();
+  await toggle.click();
+  await deck.waitFor({ state: "detached" });
+  assert.deepEqual(errors, []);
+});
+
+test("floating nav reaches each studio action and explains the unavailable ones", async (t) => {
+  const { page, network, errors } = await openPanel(t, 320, 640);
+  const evidence = resolve(".wxt/vton-polish-evidence");
+  mkdirSync(evidence, { recursive: true });
+  const [garment] = await syntheticImages(page);
+  const bar = page.locator("header");
+  const studio = page.getByRole("button", { name: "Studio", exact: true });
+  const item = (name) => page.getByRole("menuitem", { name });
+  assert.ok(await page.getByRole("img", { name: "VTON" }).isVisible());
+  assert.equal(
+    await bar.evaluate((el) => el.scrollWidth > el.clientWidth),
+    false,
+  );
+
+  await studio.focus();
+  await page.keyboard.press("Enter");
+  await item(/^Model/).waitFor();
+  assert.match(await item(/^Comment/).textContent(), /Add a model first/);
+  assert.match(await item(/^Recent edits/).textContent(), /No edits yet/);
+  assert.equal(await item(/^Comment/).getAttribute("aria-disabled"), "true");
+  await page.keyboard.press("Escape");
+  await item(/^Model/).waitFor({ state: "detached" });
+  assert.ok(await studio.evaluate((el) => el === document.activeElement));
+
+  const pick = async (name, src) => {
+    await studio.click();
+    const [chooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      item(name).click(),
+    ]);
+    await chooser.setFiles(asFile(src));
+  };
+  await pick(/^Model/, await drawnPerson(page));
+  await page.getByAltText("Model photo").waitFor();
+  await pick(/^Packet item/, garment);
+  await page.getByLabel("Apply item 1").waitFor({ state: "attached" });
+
+  await page.getByRole("button", { name: "Packet", exact: true }).click();
+  await page.locator('.packet[data-open="true"]').waitFor();
+  await page.evaluate(() => scrollTo({ top: 9999, behavior: "instant" }));
+  assert.ok((await bar.boundingBox()).y >= 0, "The nav scrolled away");
+
+  await studio.click();
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: resolve(evidence, "nav-320.png") });
+  await item(/^Comment/).click();
+  await page.getByLabel("Choose an edit point").waitFor();
+  assert.deepEqual(network, []);
+  assert.deepEqual(errors, []);
+});
+
 test("glass follows the outfit over a larger backdrop and clears with the model", async (t) => {
   const { page, network, errors } = await openPanel(t, 360, 680);
   const evidence = resolve(".wxt/vton-polish-evidence");
   mkdirSync(evidence, { recursive: true });
   for (const [color, channel] of [["#146ac2", 2], ["#b52b42", 0]]) {
-    const src = await page.evaluate((color) => {
-      const canvas = document.createElement("canvas");
-      canvas.width = 180;
-      canvas.height = 300;
-      const ctx = canvas.getContext("2d");
-      ctx.fillStyle = "#e6efe2";
-      ctx.fillRect(0, 0, 180, 300);
-      ctx.fillStyle = color;
-      ctx.fillRect(65, 70, 50, 160);
-      return canvas.toDataURL();
-    }, color);
-    await page.getByLabel("Model file").setInputFiles({
-      name: "outfit.png",
-      mimeType: "image/png",
-      buffer: Buffer.from(src.split(",")[1], "base64"),
-    });
+    await uploadModel(page, color);
     await page.waitForFunction((channel) => {
       const rgb = document.querySelector("main").style.getPropertyValue("--outfit").match(/\d+/g)?.map(Number);
       return rgb && rgb[channel] > rgb[2 - channel] + 90;
@@ -620,10 +757,7 @@ test("multiple drops stay local until one scene render with all references", asy
   const { page, network, errors } = await openPanel(t, 360, 600);
   const images = await syntheticImages(page);
   await saveTestKeys(page);
-  await page.getByLabel("Model file").setInputFiles({
-    name: "model.png", mimeType: "image/png",
-    buffer: Buffer.from(images[0].split(",")[1], "base64"),
-  });
+  await uploadModel(page);
   const model = await page.getByAltText("Model photo").getAttribute("src");
   const theme = page.locator("main[data-themed]");
   await theme.waitFor();
@@ -688,10 +822,8 @@ test("nine items fit one fal edit without Muse and a tenth stays out", async (t)
   await page.locator("form", { has: page.locator("#fal-key") }).getByText("Save key").click();
   await page.getByText("Key saved locally. Not yet validated.").waitFor();
   await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByLabel("Model file").setInputFiles({
-    name: "model.png", mimeType: "image/png",
-    buffer: Buffer.from(images[0].split(",")[1], "base64"),
-  });
+  await uploadModel(page);
+  await page.getByAltText("Model photo").waitFor();
   for (let i = 0; i < 10; i++) {
     await dropPacketImage(page, images[1 + (i % 6)]);
     await page.locator(".tray .card").nth(i).waitFor({ state: "attached" });
@@ -896,12 +1028,7 @@ test("packet previews are local, double-click is safe with or without a model", 
   await page.getByRole("button", { name: "Close preview" }).click();
   await page.getByRole("dialog").waitFor({ state: "hidden" });
 
-  const modelFile = {
-    name: "synthetic-model.png",
-    mimeType: "image/png",
-    buffer: Buffer.from(images[1].split(",")[1], "base64"),
-  };
-  await page.getByLabel("Model file").setInputFiles(modelFile);
+  await uploadModel(page);
   await page.getByAltText("Model photo").waitFor();
   const apply = page.getByLabel("Apply item 1");
   const stageBefore = await page.locator(".canvas").boundingBox();
@@ -925,6 +1052,119 @@ test("packet previews are local, double-click is safe with or without a model", 
   await page.getByRole("button", { name: "Close preview" }).click();
   await page.getByRole("dialog").waitFor({ state: "hidden" });
   assert.deepEqual(network, []);
+});
+
+test("full-body packet photos can become the model without any request", async (t) => {
+  const { page, network, errors } = await openPanel(t, 360, 820);
+  const evidence = resolve(".wxt/vton-polish-evidence");
+  mkdirSync(evidence, { recursive: true });
+  const [garment] = await syntheticImages(page);
+  const add = page.getByRole("button", { name: "Add as model", exact: true });
+  // Newest first: full body, cropped at the waist, garment only.
+  for (const src of [garment, await drawnPerson(page, 300), await drawnPerson(page)])
+    await dropPacketImage(page, src);
+  await page.getByLabel("Apply item 3").waitFor({ state: "attached" });
+  await page.getByLabel("Open packet").click();
+
+  for (const [item, person] of [
+    [2, "partial"],
+    [3, "none"],
+  ]) {
+    await page.getByRole("button", { name: `Preview item ${item}` }).click();
+    await page.locator(`.inspector-photo-frame[data-person="${person}"]`).waitFor();
+    assert.equal(await add.count(), 0);
+    await page.getByRole("button", { name: "Close preview" }).click();
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+  }
+
+  await page.getByRole("button", { name: "Preview item 1" }).click();
+  const extract = page.getByRole("button", { name: "Extract objects" });
+  await page.waitForTimeout(300);
+  const before = await extract.boundingBox();
+  await add.waitFor();
+  // A paid button must not move under the pointer when this one appears.
+  assert.deepEqual(await extract.boundingBox(), before);
+  await page.screenshot({ path: resolve(evidence, "preview-person.png") });
+  const src = await page.getByAltText("Enlarged packet item").getAttribute("src");
+  await add.click();
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  assert.equal(await page.getByAltText("Model photo").getAttribute("src"), src);
+  assert.equal(await page.getByLabel(/^Apply item/).count(), 3);
+  assert.deepEqual(network, []);
+  assert.deepEqual(errors, []);
+});
+
+test("only photos of people can become the model, however they arrive", async (t) => {
+  const { page, worker, network, errors } = await openPanel(t);
+  const [garment] = await syntheticImages(page);
+  // Trousers fill the frame like a pair of legs, so check them specifically.
+  const trousers = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 424;
+    canvas.height = 568;
+    const g = canvas.getContext("2d");
+    g.fillStyle = "#f0f0f0";
+    g.fillRect(0, 0, 424, 568);
+    g.fillStyle = "#b3aeb5";
+    g.fill(
+      new Path2D(
+        "M130 26H296L314 200 298 542H218L212 240 206 542H128L112 200Z",
+      ),
+    );
+    return canvas.toDataURL("image/png");
+  });
+  const photo = page.getByAltText("Model photo");
+  const refused = async () => {
+    const alert = page
+      .getByRole("alert")
+      .filter({ hasText: "No person found in that photo." });
+    await alert.waitFor();
+    await alert.getByLabel("Dismiss").click();
+  };
+  const upload = (src) =>
+    page.getByLabel("Model file").setInputFiles(asFile(src));
+  const drop = (src) =>
+    page.locator(".canvas").evaluate((canvas, src) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.setData("text/html", `<img src="${src}">`);
+      canvas.dispatchEvent(
+        new DragEvent("drop", {
+          bubbles: true,
+          cancelable: true,
+          dataTransfer,
+        }),
+      );
+    }, src);
+  // The same hand-off the right-click menu uses.
+  const rightClick = async (src) => {
+    const id = await page.evaluate(
+      async () => (await chrome.windows.getCurrent()).id,
+    );
+    await worker.evaluate(
+      async ({ id, src }) => {
+        await chrome.storage.session.set({
+          [`capture:${id}:test`]: { url: src, model: true },
+        });
+        await chrome.runtime.sendMessage("capture").catch(() => {});
+      },
+      { id, src },
+    );
+  };
+  for (const add of [upload, drop, rightClick]) {
+    await add(trousers);
+    await refused();
+    assert.equal(await photo.count(), 0);
+  }
+  await page.getByText("Drop a model here").waitFor();
+
+  await rightClick(await drawnPerson(page));
+  await photo.waitFor();
+  const model = await photo.getAttribute("src");
+  await upload(garment);
+  await refused();
+  assert.equal(await photo.getAttribute("src"), model);
+  assert.deepEqual(network, []);
+  assert.deepEqual(errors, []);
 });
 
 test("object inventory requires both keys and malformed Muse JSON never reaches fal", async (t) => {
@@ -997,15 +1237,9 @@ test("five-piece extraction confirms each fal edit, preserves partial success an
   mkdirSync(evidence, { recursive: true });
   const images = await syntheticImages(page);
   const sourceFixture = images[0];
-  const modelFixture = images[1];
   await dropPacketImage(page, sourceFixture);
   const keys = await saveTestKeys(page);
-  const modelFile = {
-    name: "synthetic-model.png",
-    mimeType: "image/png",
-    buffer: Buffer.from(modelFixture.split(",")[1], "base64"),
-  };
-  await page.getByLabel("Model file").setInputFiles(modelFile);
+  await uploadModel(page);
 
   const pieces = [
     {
@@ -1371,7 +1605,7 @@ test("five-piece extraction confirms each fal edit, preserves partial success an
   await page.getByLabel("Open packet").click();
   await page.locator(".tray .card").first().waitFor();
   assert.equal(await page.locator(".tray .card").count(), 4);
-  await page.getByLabel("Model file").setInputFiles(modelFile);
+  await uploadModel(page);
   await page.getByLabel("Apply item 1").waitFor();
   await page.getByLabel("Apply item 1").click();
   await page.getByText("Render scene", { exact: true }).waitFor();

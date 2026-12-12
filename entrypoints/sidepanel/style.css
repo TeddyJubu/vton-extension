@@ -42,6 +42,12 @@
   box-sizing: border-box;
 }
 
+html {
+  /* Keeps scroll targets clear of the floating nav. */
+  scroll-padding-top: 68px;
+  scroll-behavior: smooth;
+}
+
 html,
 body,
 #root {
@@ -113,94 +119,8 @@ main[data-themed] {
     );
 }
 
-main[data-themed] header {
-  margin-inline: -16px;
-  padding-inline: 16px;
-  background: linear-gradient(115deg, #ffffffa8, #ffffff38 62%, #ffffff80);
-  backdrop-filter: blur(22px) saturate(145%);
-  border-bottom-color: #ffffffb3;
-  box-shadow: 0 4px 16px color-mix(in srgb, var(--outfit) 9%, transparent);
-}
-
-main[data-themed] .brand-mark,
-main[data-themed] header .settings-button {
-  background: #ffffff85;
-  border: 1px solid #ffffffb3;
-}
-
-header {
-  min-height: 57px;
-  padding: 8px 0;
-  margin-bottom: 12px;
-  border-bottom: 1px solid #2226360e;
-}
-
 h1 {
-  justify-content: flex-start;
-  gap: 9px;
   margin: 0;
-}
-
-.brand-mark {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  place-items: center;
-  border-radius: 9px;
-  background: var(--ink);
-  color: white;
-  box-shadow: var(--control);
-}
-
-main[data-themed] .brand-mark {
-  color: var(--ink);
-}
-
-.brand-mark svg {
-  width: 19px;
-  height: 19px;
-}
-
-.wordmark {
-  color: #20242a;
-  font-size: 21px;
-  font-weight: 700;
-  letter-spacing: -0.055em;
-}
-
-.settings-button {
-  display: grid;
-  width: 34px;
-  height: 34px;
-  padding: 0;
-  place-items: center;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface);
-  color: #505862;
-}
-
-header.row .settings-button svg {
-  width: 19px;
-  height: 19px;
-  transition: transform 260ms var(--spring);
-}
-
-header.row .settings-button {
-  padding: 0;
-  background: var(--glass);
-  border: 1px solid #2226360a;
-  border-radius: 50%;
-  box-shadow: var(--control);
-}
-
-header.row .settings-button[aria-expanded="true"]:not(:disabled) {
-  background: var(--ink);
-  color: white;
-}
-
-.settings-button[aria-expanded="true"] svg {
-  transform: rotate(45deg);
 }
 
 h2 {
@@ -674,26 +594,6 @@ main[data-themed] .canvas::before {
   gap: 6px;
   color: #606575;
 }
-.comment-editor form {
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  margin-block: 9px;
-  padding: 8px;
-  border-radius: 14px;
-  background: #f5f6f8;
-  border: 1px solid transparent;
-  transition:
-    background-color 160ms,
-    border-color 160ms;
-}
-
-.comment-editor form:focus-within {
-  background: white;
-  border-color: #c3daff;
-  box-shadow: 0 0 0 3px #2281ff0a;
-}
-
 .comment-editor textarea {
   flex: 1;
   min-width: 0;
@@ -712,19 +612,6 @@ main[data-themed] .canvas::before {
 }
 .comment-editor textarea:focus {
   min-height: 58px;
-}
-.comment-editor .primary {
-  align-self: flex-end;
-  flex: none;
-  width: 30px;
-  min-height: 30px;
-  padding: 0;
-  border-radius: 50%;
-}
-.comment-editor .primary:disabled {
-  background: #c3c6ce;
-  border-color: transparent;
-  opacity: 1;
 }
 #comment-cost {
   font-size: 11px;
@@ -1325,6 +1212,25 @@ aside button {
   object-fit: contain;
 }
 
+.inspector-photo-frame .add-model {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  min-height: 34px;
+  padding: 6px 12px;
+  gap: 6px;
+  border: 1px solid #ffffffc9;
+  background: #ffffffe6;
+  box-shadow: 0 2px 10px #20253526;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.inspector-photo-frame .add-model:hover {
+  background: white;
+}
+
 .inspector-intro {
   display: flex;
   flex: none;
@@ -1893,10 +1799,6 @@ aside button {
 }
 
 @media (max-width: 380px) {
-  main[data-themed] header {
-    margin-inline: -13px;
-    padding-inline: 13px;
-  }
   main {
     padding-inline: 13px;
   }
@@ -1986,14 +1888,27 @@ aside button {
   margin-top: 14px;
 }
 
-.generation-history > .row {
-  justify-content: space-between;
-  align-items: baseline;
+.generation-history .generation-toggle {
+  width: 100%;
+  min-height: 34px;
+  justify-content: flex-start;
+  padding: 0;
+  border-radius: 8px;
+  font-weight: inherit;
 }
 
-.generation-history small {
-  color: var(--muted, #71717a);
-  font-size: 11px;
+.generation-toggle svg {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.generation-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.generation-history > small {
+  display: block;
+  margin-top: 6px;
 }
 
 .generation-history .card-swap {
