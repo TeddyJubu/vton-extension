@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -50,6 +51,7 @@ import "./style.css";
 import FolderFloat from "./FolderFloat";
 import { outfitColor } from "./folderColor";
 import { CommentEditor } from "./CommentEditor";
+import { PaperConfetti } from "./PaperConfetti";
 
 const agent = createAgent({
   allow: (step) => !step.confirm && step.action === "setPressed",
@@ -151,6 +153,8 @@ function App() {
   const [items, setItems] = useState<Item[]>([]);
   const [model, setModel] = useState("");
   const [result, setResult] = useState("");
+  const [celebration, setCelebration] = useState(0);
+  const finishCelebration = useCallback(() => setCelebration(0), []);
   const [preview, setPreview] = useState(false);
   const visiblePhoto = preview ? result : model;
   const [accent, setAccent] = useState<string>();
@@ -511,7 +515,15 @@ function App() {
             Undo edit
           </Button>
         )}
-        <a href={result} download="vton-edit" aria-label="Download edit">
+        <a
+          href={result}
+          download="vton-edit"
+          aria-label="Download edit"
+          onClick={() => {
+            if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+              setCelebration((value) => value + 1);
+          }}
+        >
           <Download />
         </a>
       </div>
@@ -756,6 +768,9 @@ function App() {
           </aside>
         )}
       </main>
+      {celebration > 0 && (
+        <PaperConfetti key={celebration} onFinish={finishCelebration} />
+      )}
       {inspected && (
         <Inspector
           key={inspected.id}
