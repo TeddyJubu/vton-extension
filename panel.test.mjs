@@ -183,6 +183,13 @@ test("strict MV3 panel: save, reopen, apply, confirm, compare and undo", async (
     .waitFor();
   assert.equal(await keyInput.inputValue(), "");
   assert.equal(await museInput.inputValue(), "");
+  assert.equal(await page.locator(".stored-key").count(), 2);
+  await settings.hover();
+  assert.equal(await settings.evaluate(el => {
+    const style = getComputedStyle(el);
+    return style.color !== style.backgroundColor;
+  }), true);
+  await page.screenshot({ path: resolve(evidence, "settings-360.png") });
   const stored = await page.evaluate(() => chrome.storage.local.get(null));
   assert.equal(stored["atelier.falKey"], testKey);
   assert.equal(stored["atelier.museKey"], museKey);
@@ -541,6 +548,12 @@ test("fal-only comments allow draft cancellation, retry and in-flight cancellati
   const sent = page.waitForRequest("https://fal.run/**");
   await input.press("Enter");
   await sent;
+  const processing = page.locator(".processing");
+  await processing.getByRole("status").waitFor();
+  assert.match(await processing.evaluate(el => getComputedStyle(el).backdropFilter), /blur/);
+  const evidence = resolve(".wxt/vton-polish-evidence");
+  mkdirSync(evidence, { recursive: true });
+  await page.screenshot({ path: resolve(evidence, "processing-360.png") });
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   release();
   await page.getByText("Applying your comment…").waitFor({ state: "hidden" });

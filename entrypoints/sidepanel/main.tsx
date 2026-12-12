@@ -5,6 +5,13 @@ import { observe } from "@ui-sdk/react/observe";
 import { Toggle } from "@ui-sdk/react/toggle";
 import {
   Download,
+  Check,
+  Columns2,
+  LoaderCircle,
+  LockKeyhole,
+  RefreshCw,
+  Sparkles,
+  Undo2,
   MessageSquarePlus,
   Expand,
   Plus,
@@ -104,7 +111,14 @@ function KeyField({
         }
       }}
     >
-      <label htmlFor={`${provider}-key`}>{title}</label>
+      <label htmlFor={`${provider}-key`}>
+        {title}
+        {saved && (
+          <span className="stored-key">
+            <Check aria-hidden="true" /> Saved
+          </span>
+        )}
+      </label>
       <p className="note">{description}</p>
       <input
         id={`${provider}-key`}
@@ -408,7 +422,7 @@ function App() {
               onClick={() => modelInput.current?.click()}
               disabled={!!controller.current}
             >
-              Replace
+              <RefreshCw aria-hidden="true" /> Replace
             </Button>
             <Button
               data-agent-hidden=""
@@ -465,8 +479,8 @@ function App() {
                 modelInput.current?.click();
               }}
             >
-              <span className="drop-title">Drop a model here</span>
               <UploadOrb />
+              <span className="drop-title">Drop a model here</span>
               <span className="drop-instruction">
                 or click to upload a photo
               </span>
@@ -475,6 +489,7 @@ function App() {
         )}
         {ui && (
           <div className="processing">
+            <LoaderCircle aria-hidden="true" />
             {commentPhoto ? (
               <strong role="status">Applying your comment…</strong>
             ) : (
@@ -510,7 +525,7 @@ function App() {
             data-agent-confirm={charge}
             onClick={() => generate()}
           >
-            Render scene
+            <Sparkles aria-hidden="true" /> Render scene
           </Button>
         </div>
       )}
@@ -524,6 +539,7 @@ function App() {
           pressed={preview}
           onPressedChange={setPreview}
         >
+          <Columns2 aria-hidden="true" />{" "}
           {preview ? "View original" : "View edit"}
         </Toggle>
         {preview && !compared && (
@@ -532,13 +548,14 @@ function App() {
               await history.undoSource("agent");
             }}
           >
-            Undo edit
+            <Undo2 aria-hidden="true" /> Undo edit
           </Button>
         )}
         <a
           href={result}
           download="vton-edit"
           aria-label="Download edit"
+          title="Download edit"
           onClick={() => {
             if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
               setCelebration((value) => value + 1);
@@ -612,7 +629,7 @@ function App() {
                 Choose from packet
               </Button>
             ) : (
-              "Drop items onto the photo or click to add them. Render when ready."
+              "Drag or click items to add them to the scene."
             )}
           </p>
         )}
@@ -757,30 +774,31 @@ function App() {
             aria-label="Provider API keys"
             data-agent-hidden=""
           >
-            <h2>Provider API keys</h2>
+            <h2>
+              <LockKeyhole aria-hidden="true" /> Provider API keys
+            </h2>
             <p>
-              Stored only in this browser's local extension storage. Never
-              synced with Chrome or sent to our server. Each key goes only to
-              its own provider to authenticate a call you confirm.
-            </p>
-            <p>
-              Local storage is not an encrypted vault. Removing a key here does
-              not revoke it at the provider.
+              Keys stay in this browser, never synced or stored on our server.
+              Each key goes only to its provider when you confirm a request.
             </p>
             <KeyField
               provider="fal"
-              title="fal.ai API key — required for renders and extraction"
-              description="Image edits: blackforestlabs/flux-3/klein/edit-image"
+              title="fal.ai API key"
+              description="FLUX.3 Klein · Required for renders and extraction."
               placeholder="Paste your fal.ai key"
               disabled={!!controller.current}
             />
             <KeyField
               provider="muse"
-              title="Meta Model API key — required for object extraction"
-              description="Inventory: muse-ember-1.1. Optional for try-on styling; a fixed instruction is used without it."
+              title="Meta Model API key"
+              description="Muse Ember 1.1 · Required for extraction and chat. Optional for try-on."
               placeholder="Paste your Meta Model API key"
               disabled={!!controller.current}
             />
+            <p>
+              Local storage is not an encrypted vault. Removing a key here does
+              not revoke it at the provider.
+            </p>
           </section>
         )}
         <input

@@ -35,10 +35,16 @@
   background: color-mix(in srgb, var(--paper), black 15%);
   clip-path: polygon(0 0, 40% 0, 49% 14%, 100% 14%, 100% 100%, 0 100%);
   clip-path: shape(
-    from 0 0, hline to 37%, curve to 43% 3% with 41% 0,
-    line to 49% 10%, curve to 55% 13% with 51% 13%,
-    hline to 95%, curve to 100% 20% with 100% 13%,
-    vline to 100%, hline to 0, close
+    from 0 0,
+    hline to 37%,
+    curve to 43% 3% with 41% 0,
+    line to 49% 10%,
+    curve to 55% 13% with 51% 13%,
+    hline to 95%,
+    curve to 100% 20% with 100% 13%,
+    vline to 100%,
+    hline to 0,
+    close
   );
   transition: background-color 320ms ease;
 }
@@ -87,13 +93,26 @@
   justify-content: flex-end;
   gap: 4px;
   padding: 12px 13px;
-  background: var(--paper);
+  background-color: var(--paper);
+  background-image: linear-gradient(
+    165deg,
+    #ffffff21,
+    transparent 56%,
+    #18181b09
+  );
+  box-shadow: inset 0 -1px 1px #18181b12;
   clip-path: polygon(0 15%, 42% 15%, 56% 0, 100% 0, 100% 100%, 0 100%);
   clip-path: shape(
-    from 0 23%, curve to 5% 14% with 0 14%,
-    hline to 39%, curve to 46% 11% with 43% 14%,
-    line to 55% 3%, curve to 62% 0 with 58% 0,
-    hline to 100%, vline to 100%, hline to 0, close
+    from 0 23%,
+    curve to 5% 14% with 0 14%,
+    hline to 39%,
+    curve to 46% 11% with 43% 14%,
+    line to 55% 3%,
+    curve to 62% 0 with 58% 0,
+    hline to 100%,
+    vline to 100%,
+    hline to 0,
+    close
   );
   color: #18181b;
   font-weight: 600;
@@ -110,7 +129,8 @@
   font-size: 12px;
   font-weight: 450;
   letter-spacing: -0.01em;
-  opacity: 0.82;
+  opacity: 0.88;
+  font-variant-numeric: tabular-nums;
 }
 
 .folder-badge {
@@ -214,6 +234,15 @@
 
 .tray .card > button:first-child:active {
   cursor: grabbing;
+}
+
+.tray .card > button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--blue);
+  border-radius: 12px;
+  pointer-events: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
