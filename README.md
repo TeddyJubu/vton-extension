@@ -26,7 +26,9 @@ Open `chrome://extensions`, turn on Developer mode, choose **Load unpacked**, an
 
 Select the comment icon beside **Replace**, then click a spot in the visible photo. Click again to reposition the pin, or use arrow keys on the photo (Shift for finer movement). Enter an instruction such as “Change this dress to red” or “Remove this chair.” Press **Enter** or the send arrow to submit one edit. Escape cancels a draft. Render or cancel any queued packet items before entering comment mode.
 
-Placing a pin is local. On submission, Muse (if configured) receives a marked copy and the instruction to identify the target, then fal.ai receives the clean photo and the resulting edit prompt. Without Muse, fal.ai receives the clean photo, a marked reference and the instruction. The pin guides interpretation, not a precise mask. Charges may apply even if you cancel after sending. Compare or undo the result as with a packet render.
+Choose **Reply** to continue a pin’s thread on the currently visible photo, or **Add new comment** for a separate thread. Shift+Enter adds a line. Closing comments keeps this model’s threads in memory. Replacing or clearing the model, reloading or closing the panel clears them.
+
+Placing a pin is local. On submission, Muse (if configured) receives a marked copy, the instruction and up to six previous exchanges from that thread. Muse can answer questions without rendering. For edits, fal.ai receives the clean photo and the resulting prompt. Without Muse, every submission requests a fal.ai edit with the clean photo, marked reference, thread context and instruction; VTON reports completion rather than generating a conversational answer. The pin guides interpretation, not a precise mask. Charges may apply even if you cancel after sending. Compare or undo the result as with a packet render.
 
 ## Provider calls, cost and limits
 

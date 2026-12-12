@@ -431,6 +431,71 @@ test("point comments target the contained photo, render on Enter and edit the cu
   assert.deepEqual(errors, []);
 });
 
+test("comment sessions answer questions, isolate pin context and reset on replacement", async (t) => {
+  const { page, network, errors } = await openPanel(t, 360, 680);
+  const images = await syntheticImages(page);
+  await saveTestKeys(page);
+  const upload = (i) => page.getByLabel("Model file").setInputFiles({
+    name: "model.png", mimeType: "image/png",
+    buffer: Buffer.from(images[i].split(",")[1], "base64"),
+  });
+  const requests = [];
+  const answers = [
+    { reply: "A warm ivory would work well with the brown skirt." },
+    { reply: "I paired the skirt with ivory.", prompt: "Change the top to warm ivory." },
+    { reply: "Try a narrow belt." },
+  ];
+  await page.route("https://api.meta.ai/**", route => {
+    const answer = answers[requests.length];
+    requests.push(route.request().postDataJSON().messages[1].content[1].text);
+    return route.fulfill({ json: { choices: [{message:{content: JSON.stringify(answer)}}] } });
+  });
+  await page.route("https://fal.run/**", route =>
+    route.fulfill({json:{images:[{url:images[1]}]}}));
+  await upload(0);
+  await page.getByAltText("Model photo").waitFor();
+  const toggle = page.getByLabel("Comment on photo");
+  const input = page.getByLabel("Edit instruction");
+  const target = page.getByLabel("Choose an edit point");
+  await toggle.click();
+  await target.click();
+  await input.fill("Which color would you suggest?");
+  await input.press("Enter");
+  await page.getByText(answers[0].reply).waitFor();
+  assert.equal(network.length, 1);
+  assert.equal(await page.getByAltText("Edited scene").count(), 0);
+  await page.getByLabel("Reply to pin 1").click();
+  await input.fill("Use that shade");
+  await input.press("Shift+Enter");
+  await page.keyboard.insertText("on the top.");
+  assert.equal(network.length, 1);
+  const evidence = resolve(".wxt/vton-polish-evidence");
+  mkdirSync(evidence, { recursive: true });
+  await page.locator(".comment-editor").screenshot({path: resolve(evidence, "thread.png"), animations:"disabled"});
+  await input.press("Enter");
+  await page.getByText(answers[1].reply).waitFor();
+  await page.getByAltText("Edited scene").waitFor();
+  assert.match(requests[1], /warm ivory/);
+  assert.match(requests[1], /Use that shade\non the top/);
+  await page.getByText("Add new comment…").click();
+  await target.click();
+  await input.fill("What about the waist?");
+  await input.press("Enter");
+  await page.getByText(answers[2].reply).waitFor();
+  assert.doesNotMatch(requests[2], /ivory/);
+  assert.equal(await page.locator(".comment-log article").count(), 2);
+  await page.getByLabel("Cancel comment").click();
+  await toggle.click();
+  assert.equal(await page.locator(".comment-log article").count(), 2);
+  await upload(3);
+  await page.getByAltText("Model photo").waitFor();
+  await toggle.click();
+  await target.waitFor();
+  assert.equal(await page.locator(".comment-log article").count(), 0);
+  assert.equal(network.length, 4);
+  assert.deepEqual(errors, []);
+});
+
 test("fal-only comments allow draft cancellation, retry and in-flight cancellation", async (t) => {
   const { page, network, errors } = await openPanel(t, 360, 600);
   const images = await syntheticImages(page);

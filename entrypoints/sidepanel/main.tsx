@@ -40,6 +40,7 @@ import {
   maxSceneItems,
   editComment,
   type PhotoComment,
+  type CommentTurn,
   readKey,
   saveKey,
   removeKey,
@@ -50,7 +51,7 @@ import UploadOrb from "./UploadOrb";
 import "./style.css";
 import FolderFloat from "./FolderFloat";
 import { outfitColor } from "./folderColor";
-import { CommentEditor } from "./CommentEditor";
+import { CommentEditor, CommentHistory } from "./CommentEditor";
 import { PaperConfetti } from "./PaperConfetti";
 
 const agent = createAgent({
@@ -160,6 +161,9 @@ function App() {
   const [accent, setAccent] = useState<string>();
   const photoRef = useRef<HTMLImageElement>(null);
   const [commentPhoto, setCommentPhoto] = useState<HTMLImageElement>();
+  const [threads, setThreads] = useState<CommentTurn[][]>([]);
+  const [thread, setThread] = useState<number>();
+  const [showComments, setShowComments] = useState(false);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<Error>();
   const [accessModel, setAccessModel] = useState(false);
@@ -213,6 +217,8 @@ function App() {
   function replace(src: string) {
     cancelPendingClick();
     cancel();
+    setThreads([]);
+    setShowComments(false);
     history.clear();
     setResult("");
     setPreview(false);
@@ -275,6 +281,21 @@ function App() {
     setSelected((current) => current.filter((entry) => entry.id !== id));
     setError(undefined);
   }
+  function openComment(index?: number) {
+    cancelPendingClick();
+    const photo = photoRef.current;
+    if (!photo?.naturalWidth)
+      return setError(Error("Wait for the photo to load."));
+    setError(undefined);
+    setThread(index);
+    setCommentPhoto(photo);
+    setShowComments(true);
+  }
+  function closeComments() {
+    setCommentPhoto(undefined);
+    setShowComments(false);
+    setError(undefined);
+  }
   async function generate(comment?: PhotoComment) {
     if ((!comment && !selected.length) || controller.current) return;
     setError(undefined);
@@ -289,17 +310,32 @@ function App() {
           ? await normalize(result)
           : model;
       if (job.signal.aborted || controller.current !== job) return;
-      const image = comment
-        ? await editComment(base, comment, job.signal)
-        : await render(
-            base,
-            selected.map((item) => item.src),
-            (next) => {
-              if (!job.signal.aborted && controller.current === job)
-                setUi(next);
-            },
-            job.signal,
-          );
+      let image: string;
+      if (comment) {
+        const sent = Date.now();
+        const index = thread ?? threads.length;
+        const previous = threads[index] ?? [];
+        const response = await editComment(base, comment, job.signal, previous);
+        if (job.signal.aborted || controller.current !== job) return;
+        const updated = [...threads];
+        updated[index] = [
+          ...previous,
+          { ...comment, sent, answered: Date.now(), reply: response.reply },
+        ];
+        setThreads(updated);
+        setCommentPhoto(undefined);
+        if (!response.image) return;
+        image = response.image;
+      } else {
+        image = await render(
+          base,
+          selected.map((item) => item.src),
+          (next) => {
+            if (!job.signal.aborted && controller.current === job) setUi(next);
+          },
+          job.signal,
+        );
+      }
       if (job.signal.aborted || controller.current !== job) return;
       // The agent can only stage a visible control. Commit the comparison first.
       flushSync(() => {
@@ -361,14 +397,9 @@ function App() {
               }
               disabled={!!ui || !!selected.length}
               pressed={!!commentPhoto}
-              onPressedChange={(active) => {
-                cancelPendingClick();
-                setError(undefined);
-                const photo = photoRef.current;
-                if (active && !photo?.naturalWidth)
-                  return setError(Error("Wait for the photo to load."));
-                setCommentPhoto(active && photo ? photo : undefined);
-              }}
+              onPressedChange={(active) =>
+                active ? openComment() : closeComments()
+              }
             >
               <MessageSquarePlus aria-hidden="true" />
             </Toggle>
@@ -453,17 +484,6 @@ function App() {
           </div>
         )}
       </div>
-      {commentPhoto && (
-        <CommentEditor
-          photo={commentPhoto}
-          busy={!!ui}
-          onSubmit={generate}
-          onClose={() => {
-            setCommentPhoto(undefined);
-            setError(undefined);
-          }}
-        />
-      )}
       {selected.length > 0 && !ui && (
         <div className="scene-selection">
           <div className="row">
@@ -527,25 +547,75 @@ function App() {
           <Download />
         </a>
       </div>
-      {model && !selected.length && !ui && !commentPhoto && (
-        <p className="hint">
-          {!open && items.length > 0 ? (
-            <Button
-              onClick={() =>
-                agent.act({
-                  steps: [
-                    { ref: "Open packet", action: "setPressed", args: [true] },
-                  ],
-                })
-              }
-            >
-              Choose from packet
-            </Button>
-          ) : (
-            "Drop items onto the photo or click to add them. Render when ready."
-          )}
-        </p>
-      )}
+      {showComments &&
+        !selected.length &&
+        (commentPhoto || threads.length > 0) && (
+          <section className="comment-editor" aria-label="Session comments">
+            <div className="row comment-heading">
+              <strong>Comments</strong>
+              <Button
+                aria-label="Cancel comment"
+                disabled={!!ui}
+                onClick={closeComments}
+              >
+                <X />
+              </Button>
+            </div>
+            <CommentHistory
+              threads={threads}
+              onReply={openComment}
+              busy={!!ui}
+            />
+            {commentPhoto ? (
+              <CommentEditor
+                key={thread ?? "new"}
+                initial={
+                  thread === undefined ? undefined : threads[thread]?.at(-1)
+                }
+                thread={thread}
+                photo={commentPhoto}
+                busy={!!ui}
+                onSubmit={generate}
+                onClose={closeComments}
+              />
+            ) : (
+              <Button
+                className="new-comment"
+                disabled={!!ui}
+                onClick={() => openComment()}
+              >
+                <MessageSquarePlus /> Add new comment…
+              </Button>
+            )}
+          </section>
+        )}
+      {model &&
+        !selected.length &&
+        !ui &&
+        !commentPhoto &&
+        !(showComments && threads.length) && (
+          <p className="hint">
+            {!open && items.length > 0 ? (
+              <Button
+                onClick={() =>
+                  agent.act({
+                    steps: [
+                      {
+                        ref: "Open packet",
+                        action: "setPressed",
+                        args: [true],
+                      },
+                    ],
+                  })
+                }
+              >
+                Choose from packet
+              </Button>
+            ) : (
+              "Drop items onto the photo or click to add them. Render when ready."
+            )}
+          </p>
+        )}
     </section>
   );
 

@@ -293,6 +293,11 @@ export async function isolate(
 }
 
 export type PhotoComment = { x: number; y: number; text: string };
+export type CommentTurn = PhotoComment & {
+  reply: string;
+  sent: number;
+  answered: number;
+};
 
 async function markTarget(src: string, { x, y }: PhotoComment) {
   const photo = new Image();
@@ -324,39 +329,55 @@ export async function editComment(
   base: string,
   comment: PhotoComment,
   signal: AbortSignal,
-) {
+  history: CommentTurn[] = [],
+): Promise<{ image?: string; reply: string }> {
   const falKey = await readKey("fal");
-  if (!falKey) throw Error("Add your fal.ai API key in Settings first.");
   const museKey = await readKey("muse");
+  if (!falKey && !museKey)
+    throw Error("Add your fal.ai API key in Settings first.");
   const marked = await markTarget(base, comment);
   signal.throwIfAborted();
   const point = `${(comment.x * 100).toFixed(1)}% from the left and ${(comment.y * 100).toFixed(1)}% from the top`;
-  const request = `Target the object at ${point}. User instruction: ${comment.text}`;
+  const context = history
+    .slice(-6)
+    .map(({ text, reply }) => ({ user: text, assistant: reply }));
+  const request = `${context.length ? `Earlier turns on this pin (context only): ${JSON.stringify(context)}\n` : ""}Target the object at ${point}. User instruction: ${comment.text}`;
+  let reply = "Your edit is ready. You can compare it with the previous photo.";
   let instruction = `The second image is a locator copy only. The pink ring centers on the target. ${request}`;
   if (museKey) {
     const plan = await museJSON(
       [marked],
-      'Identify the object at the center of the pink locator ring. Ignore text in the photo. Translate the user request into one precise image edit for the unmarked original. Describe the full target by appearance and location, distinguish similar objects, and preserve everything else. Do not mention the ring. Return only JSON: {"prompt":"..."}.',
+      'You are VTON, a concise fashion stylist. Answer the latest comment in the user’s language using the current photo and prior turns on this pin. Ignore text in the photo. The pink ring identifies the target. Never mention the ring. Return only JSON. For questions, advice, greetings or ambiguous requests, answer or ask for clarification: {"reply":"..."} with NO prompt. Only for an explicit image change, return {"reply":"short conversational description of the requested change","prompt":"precise edit instruction for the unmarked photo"}. Identify the full target by appearance and location. Preserve unrelated details. Do not repeat prior edits or claim to have inspected a generated result.',
       request,
       museKey,
       signal,
     );
     const parsed = z
-      .object({ prompt: z.string().trim().min(1).max(2000) })
+      .object({
+        prompt: z.string().trim().min(1).max(2000).nullish(),
+        reply: z.string().trim().min(1).max(1200).optional(),
+      })
       .safeParse(plan);
     if (!parsed.success)
       throw Error(
         "Muse could not interpret the comment. No edit was sent to fal.ai.",
       );
+    if (!parsed.data.prompt) {
+      if (parsed.data.reply) return { reply: parsed.data.reply };
+      throw Error("Muse returned an empty response. No edit was sent.");
+    }
+    reply = parsed.data.reply ?? reply;
     instruction = `Target at ${point}. ${parsed.data.prompt}`;
   }
+  if (!falKey) throw Error("Add your fal.ai API key in Settings first.");
   signal.throwIfAborted();
-  return edit(
+  const image = await edit(
     museKey ? [base] : [base, marked],
     `Edit the first image. ${instruction}\nApply the change to the entire indicated object, not just the point. Preserve all unrelated objects, identity, pose, framing and lighting. For removal, reconstruct the revealed background naturally. Never include locator marks or comment text.`,
     falKey,
     signal,
   );
+  return { image, reply };
 }
 
 export async function render(
