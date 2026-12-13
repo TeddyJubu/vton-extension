@@ -4,6 +4,8 @@ import { Columns2, History, LoaderCircle, Undo2, Upload, X } from "lucide-react"
 import {
   lazy,
   Suspense,
+  useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -86,18 +88,44 @@ export function StageView({
   onCloseComment: () => void;
 }) {
   const [dragOver, setDragOver] = useState<"photo" | "item" | null>(null);
+  const [outfitScroll, setOutfitScroll] = useState({ up: false, down: false });
   const cards = useRef<HTMLDivElement>(null);
   const canDrop = !busy && !checking && !commentPhoto;
   const visiblePhoto = preview && result ? result : model;
   const hasResult = Boolean(result && model);
   const showSplit = hasResult && splitMode && !commentPhoto;
 
+  const syncOutfitScroll = useCallback(() => {
+    const list = cards.current;
+    if (!list) {
+      setOutfitScroll((prev) =>
+        prev.up || prev.down ? { up: false, down: false } : prev,
+      );
+      return;
+    }
+    const maxScroll = Math.max(0, list.scrollHeight - list.clientHeight);
+    const up = list.scrollTop > 2;
+    const down = list.scrollTop < maxScroll - 2;
+    setOutfitScroll((prev) =>
+      prev.up === up && prev.down === down ? prev : { up, down },
+    );
+  }, []);
+
   useLayoutEffect(() => {
     const list = cards.current;
     if (list && !list.contains(document.activeElement)) {
       list.scrollTop = list.scrollHeight;
     }
-  }, [selected, model, busy]);
+    syncOutfitScroll();
+  }, [selected, model, busy, syncOutfitScroll]);
+
+  useEffect(() => {
+    const list = cards.current;
+    if (!list || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => syncOutfitScroll());
+    ro.observe(list);
+    return () => ro.disconnect();
+  }, [selected.length, model, busy, commentPhoto, syncOutfitScroll]);
 
   function handleDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
@@ -196,8 +224,12 @@ export function StageView({
               <div
                 ref={cards}
                 className="stage-outfit"
+                data-dense={selected.length >= 4 || undefined}
+                data-more-up={outfitScroll.up || undefined}
+                data-more-down={outfitScroll.down || undefined}
                 role="group"
                 aria-label="Selected for try-on"
+                onScroll={syncOutfitScroll}
               >
                 {selected.map((item, index) => (
                   <Button
