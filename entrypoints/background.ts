@@ -4,12 +4,12 @@ export default defineBackground(() => {
   chrome.runtime.onInstalled.addListener(() => {
     chrome.contextMenus.create({
       id: "packet",
-      title: "Save to VTON packet",
+      title: "Try this on",
       contexts: ["image"],
     });
     chrome.contextMenus.create({
       id: "model",
-      title: "Use as VTON model",
+      title: "Use as my photo",
       contexts: ["image"],
     });
   });

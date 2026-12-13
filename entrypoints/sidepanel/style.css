@@ -1473,10 +1473,10 @@ aside button {
 
 .piece-row {
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr);
-  align-items: start;
-  gap: 9px;
-  padding: 11px;
+  grid-template-columns: 76px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
   border: 1px solid var(--line);
   border-radius: 15px;
   background: var(--surface);
@@ -1495,7 +1495,6 @@ aside button {
 .piece-row[data-ready="true"] {
   grid-template-columns: 96px minmax(0, 1fr);
   min-height: 122px;
-  gap: 12px;
 }
 
 .piece-row[draggable="true"] {
@@ -1509,38 +1508,33 @@ aside button {
 .piece-image {
   position: relative;
   display: grid;
-  width: 24px;
-  height: 32px;
+  width: 76px;
+  height: 76px;
   place-items: center;
   overflow: hidden;
+  border-radius: 10px;
+  background: var(--surface-soft);
 }
 
 .piece-row[data-ready="true"] .piece-image {
-  border-radius: 10px;
-  background: var(--surface-soft);
   width: 96px;
   min-height: 120px;
 }
 
 .piece-image > img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: contain;
 }
 
-.piece-index {
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: -0.03em;
-}
-
 .piece-working {
+  position: absolute;
+  inset: 0;
   display: grid;
-  width: 100%;
-  height: 100%;
   place-items: center;
+  background: color-mix(in oklab, var(--surface) 65%, transparent);
 }
 
 .piece-saved {

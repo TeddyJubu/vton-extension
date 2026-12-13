@@ -8,7 +8,12 @@ export default defineConfig({
     name: "VTON — Fitting Room",
     minimum_chrome_version: "116",
     permissions: ["storage", "sidePanel", "contextMenus"],
-    host_permissions: ["https://fal.run/*", "https://api.meta.ai/*"],
+    host_permissions: [
+      "https://fal.run/*",
+      // Free key check only; renders go to fal.run.
+      "https://api.fal.ai/*",
+      "https://api.meta.ai/*",
+    ],
     optional_host_permissions: ["https://*/*", "http://*/*"],
     action: { default_title: "Open VTON Fitting Room" },
   },

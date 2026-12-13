@@ -4,7 +4,38 @@ import { resolve } from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
 
-async function openSidebar(t, width = 380, height = 820) {
+/** Free key checks: "good-…" keys pass, anything else is refused. */
+const answerKeyCheck = (route) => {
+  const ok = /good-/.test(route.request().headers().authorization ?? "");
+  return route.fulfill({
+    status: ok ? 200 : 401,
+    contentType: "application/json",
+    body: "{}",
+  });
+};
+const isKeyCheck = (request) =>
+  /api\.fal\.ai\/v1\/models\/pricing|api\.meta\.ai\/v1\/models$/.test(
+    request.url(),
+  );
+
+const fulfillMuse = (content) => (route) =>
+  isKeyCheck(route.request())
+    ? route.fallback()
+    : route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({ choices: [{ message: { content } }] }),
+      });
+const wearPlan = JSON.stringify({
+  mode: "Wear",
+  prompt: "Dress the person in the first image in the second image's garment.",
+});
+
+async function openSidebar(
+  t,
+  width = 380,
+  height = 820,
+  stored = { "atelier.guide": "done" },
+) {
   const path = resolve(".output/chrome-mv3");
   const context = await chromium.launchPersistentContext("", {
     channel: "chromium",
@@ -19,19 +50,23 @@ async function openSidebar(t, width = 380, height = 820) {
   const network = [];
   const errors = [];
   page.on("request", (request) => {
-    if (/^https?:/.test(request.url())) network.push(request);
+    if (/^https?:/.test(request.url()) && !isKeyCheck(request))
+      network.push(request);
   });
   page.on("pageerror", (error) => errors.push(error.message));
   await page.route(/^https?:\/\//, (route) =>
     route.fulfill({ status: 451, body: "Blocked by isolated test." }),
   );
+  await page.route(/api\.fal\.ai|api\.meta\.ai\/v1\/models$/, answerKeyCheck);
+  await worker.evaluate((values) => chrome.storage.local.set(values), stored);
   page.setDefaultTimeout(8000);
   await page.addInitScript(() => {
     globalThis.__UI_SDK_STRICT__ = true;
   });
   await page.setViewportSize({ width, height });
   await page.goto(new URL("/sidepanel.html", worker.url()).href);
-  await page.getByText("Build your fitting room as you go").waitFor();
+  if (stored["atelier.guide"] === "done")
+    await page.getByText("Build your fitting room as you go").waitFor();
   return { context, page, worker, network, errors };
 }
 
@@ -174,9 +209,14 @@ test("progressive OpenUI flow: virtual try-on -> full-body upload -> wardrobe pa
   // 3. Save API keys via Settings drawer (stay local, never synced)
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const falForm = page.locator("form", { has: page.locator("#fal-key") });
-  await page.locator("#fal-key").fill("test-fal-sidebar-key");
+  const museForm = page.locator("form", { has: page.locator("#muse-key") });
+  await page.locator("#fal-key").fill("good-fal-sidebar-key");
   await falForm.getByText("Save key", { exact: true }).click();
-  await falForm.getByRole("status").filter({ hasText: "Key saved locally" }).waitFor();
+  await falForm.getByRole("status").filter({ hasText: "fal.ai accepted it" }).waitFor();
+  await page.locator("#muse-key").fill("good-muse-sidebar-key");
+  await museForm.getByText("Save key", { exact: true }).click();
+  await museForm.getByRole("status").filter({ hasText: "Meta accepted it" }).waitFor();
+  await page.route("https://api.meta.ai/**", fulfillMuse(wearPlan));
   await page.getByRole("button", { name: "Settings", exact: true }).click();
 
   // 4. Add a garment to My packet, stage it, and render via mocked fal.ai
@@ -230,7 +270,7 @@ test("progressive OpenUI flow: virtual try-on -> full-body upload -> wardrobe pa
   await page.getByRole("button", { name: "Undo edit" }).click();
   await page.getByAltText("Model photo").waitFor();
 
-  assert.equal(network.length, 1);
+  assert.equal(network.length, 2);
   assert.equal(
     await page.evaluate(() => document.documentElement.scrollWidth),
     380,
@@ -292,14 +332,14 @@ test("on-device person check rejects non-person model uploads and keys stay loca
 
   const falForm = page.locator("form", { has: page.locator("#fal-key") });
   const museForm = page.locator("form", { has: page.locator("#muse-key") });
-  await falInput.fill("local-fal-key");
+  await falInput.fill("good-local-fal-key");
   await falForm.getByText("Save key", { exact: true }).click();
-  await falForm.getByRole("status").filter({ hasText: "Key saved locally" }).waitFor();
+  await falForm.getByRole("status").filter({ hasText: "accepted it" }).waitFor();
   assert.equal(await falInput.inputValue(), "");
 
-  await museInput.fill("local-muse-key");
+  await museInput.fill("good-local-muse-key");
   await museForm.getByText("Save key", { exact: true }).click();
-  await museForm.getByRole("status").filter({ hasText: "Key saved locally" }).waitFor();
+  await museForm.getByRole("status").filter({ hasText: "accepted it" }).waitFor();
   assert.equal(await museInput.inputValue(), "");
 
   assert.deepEqual(await page.evaluate(() => chrome.storage.sync.get(null)), {});
@@ -324,12 +364,12 @@ test("on-demand OutfitExtractor launches Inspector and extracts pieces with expl
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const falForm = page.locator("form", { has: page.locator("#fal-key") });
   const museForm = page.locator("form", { has: page.locator("#muse-key") });
-  await page.locator("#fal-key").fill("extract-fal-key");
+  await page.locator("#fal-key").fill("good-extract-fal-key");
   await falForm.getByText("Save key", { exact: true }).click();
-  await falForm.getByRole("status").filter({ hasText: "Key saved locally" }).waitFor();
-  await page.locator("#muse-key").fill("extract-muse-key");
+  await falForm.getByRole("status").filter({ hasText: "accepted it" }).waitFor();
+  await page.locator("#muse-key").fill("good-extract-muse-key");
   await museForm.getByText("Save key", { exact: true }).click();
-  await museForm.getByRole("status").filter({ hasText: "Key saved locally" }).waitFor();
+  await museForm.getByRole("status").filter({ hasText: "accepted it" }).waitFor();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
 
   // Click Outfit Extractor starter suggestion
@@ -343,20 +383,11 @@ test("on-demand OutfitExtractor launches Inspector and extracts pieces with expl
   await page.getByRole("button", { name: "Inspect packet item 1" }).click();
   await page.getByRole("dialog").waitFor();
 
-  await page.route("https://api.meta.ai/**", (route) =>
-    route.fulfill({
-      contentType: "application/json",
-      body: JSON.stringify({
-        choices: [
-          {
-            message: {
-              content:
-                '{"items":[{"name":"Crimson slip dress","detail":"Structured matte crimson dress","inferred":false}]}',
-            },
-          },
-        ],
-      }),
-    }),
+  await page.route(
+    "https://api.meta.ai/**",
+    fulfillMuse(
+      '{"items":[{"name":"Crimson slip dress","detail":"Structured matte crimson dress","inferred":false}]}',
+    ),
   );
   await page.route("https://fal.run/**", (route) =>
     route.fulfill({
@@ -369,6 +400,8 @@ test("on-demand OutfitExtractor launches Inspector and extracts pieces with expl
   await page.getByText("1 piece", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Generate 1 image" }).click();
   await page.getByRole("button", { name: "Save selected · 1" }).waitFor();
+  await page.getByAltText("Isolated Crimson slip dress").waitFor();
+  await shot(page, "pieces-ready-380");
   await page.getByRole("button", { name: "Save selected · 1" }).click();
   await page.getByRole("status").filter({ hasText: "Saved 1 image to My packet." }).waitFor();
 
@@ -427,10 +460,14 @@ test("dark mode keeps crisp contrast across dropzone, settings, staged render, a
 
   // 1. Settings drawer Save key button must have >= 4.5:1 contrast when enabled
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await page.locator("#fal-key").fill("dark-mode-test-key");
+  await page.locator("#fal-key").fill("good-dark-mode-fal-key");
   const saveContrast = await checkContrast('.api-settings form button[type="submit"]');
   assert.ok(saveContrast && saveContrast.ratio >= 4.5, `Save key contrast too low: ${JSON.stringify(saveContrast)}`);
   await page.locator('.api-settings form button[type="submit"]').first().click();
+  await page.locator("#muse-key").fill("good-dark-mode-muse-key");
+  await page.locator('.api-settings form button[type="submit"]').last().click();
+  await page.getByText("Meta accepted it").waitFor();
+  await page.route("https://api.meta.ai/**", fulfillMuse(wearPlan));
   await page.getByRole("button", { name: "Settings", exact: true }).click();
 
   // 2. Empty ModelStage drop-well must be dark surface with >= 7:1 title contrast
@@ -467,5 +504,432 @@ test("dark mode keeps crisp contrast across dropzone, settings, staged render, a
   assert.ok(downloadContrast && downloadContrast.ratio >= 4.5, `Download button contrast too low: ${JSON.stringify(downloadContrast)}`);
 
   await page.screenshot({ path: resolve(evidence, "sidebar-dark-studio-380.png") });
+  assert.deepEqual(errors, []);
+});
+
+// ---------------------------------------------------------------------------
+// First run
+// ---------------------------------------------------------------------------
+const bothKeys = {
+  "atelier.falKey": "good-fal",
+  "atelier.museKey": "good-muse",
+};
+const shots = resolve(".wxt/onboarding-evidence");
+const shot = (page, name) => {
+  mkdirSync(shots, { recursive: true });
+  return page.screenshot({ path: resolve(shots, `${name}.png`) });
+};
+const noOverflow = async (page, width) =>
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+    width,
+  );
+const storedKeys = (page) =>
+  page.evaluate(() =>
+    chrome.storage.local.get(["atelier.falKey", "atelier.museKey"]),
+  );
+async function paste(page, selector, text) {
+  await page.locator(selector).focus();
+  // Same event Chrome sends for a real paste, without touching the clipboard.
+  await page.locator(selector).evaluate((input, value) => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    ).set.call(input, value);
+    input.dispatchEvent(
+      new InputEvent("input", { bubbles: true, inputType: "insertFromPaste" }),
+    );
+  }, text);
+}
+
+for (const [width, height, theme] of [
+  [320, 640, "light"],
+  [380, 820, "dark"],
+  [440, 900, "light"],
+])
+  test(`first run: connect, photo, sample dress, result (${width}px ${theme})`, async (t) => {
+    const { page, network, errors } = await openSidebar(t, width, height, {});
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    if (theme === "dark")
+      await page.getByRole("button", { name: "Switch to dark mode" }).click();
+
+    // Keys go in form fields; there is no chat box to paste them into.
+    await page.getByRole("heading", { name: "Connect your accounts" }).waitFor();
+    assert.equal(await page.getByLabel("Ask Atelier").count(), 0);
+    for (const label of ["fal.ai API key", "Meta Model API key"])
+      assert.equal(
+        await page.getByLabel(label).getAttribute("type"),
+        "password",
+      );
+    await shot(page, `1-connect-${width}-${theme}`);
+    await noOverflow(page, width);
+
+    await paste(page, "#connect-fal", 'FAL_KEY="good-fal"');
+    await page.getByRole("button", { name: "Change fal.ai key" }).waitFor();
+    await page.waitForFunction(
+      () => document.activeElement?.id === "connect-muse",
+    );
+    await paste(page, "#connect-muse", "good-muse");
+    await page.getByRole("button", { name: "Change Meta key" }).waitFor();
+    await shot(page, `2-connected-${width}-${theme}`);
+    assert.deepEqual(await storedKeys(page), bothKeys);
+    await page.getByRole("button", { name: "Continue" }).click();
+
+    await page.getByRole("heading", { name: "Add a photo of you" }).waitFor();
+    assert.equal(await page.getByLabel("Ask Atelier").count(), 0);
+    await shot(page, `3-photo-${width}-${theme}`);
+    await noOverflow(page, width);
+    await page
+      .getByLabel("Model file")
+      .setInputFiles(asFile(await drawnPerson(page)));
+
+    await page
+      .getByRole("heading", { name: "Pick something to wear" })
+      .waitFor();
+    await page.getByRole("button", { name: /Take it from any shop/ }).click();
+    await shot(page, `4-wear-${width}-${theme}`);
+    await noOverflow(page, width);
+    await page.getByRole("button", { name: /Use our sample dress/ }).click();
+
+    await page.getByRole("heading", { name: "Ready to try it on" }).waitFor();
+    await shot(page, `5-ready-${width}-${theme}`);
+    await noOverflow(page, width);
+    assert.equal(network.length, 0, "nothing is sent before Try it on");
+
+    const result = await syntheticGarment(page);
+    let finish;
+    const held = new Promise((done) => (finish = done));
+    await page.route("https://api.meta.ai/**", fulfillMuse(wearPlan));
+    await page.route("https://fal.run/**", async (route) => {
+      await held;
+      await route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({ images: [{ url: result }] }),
+      });
+    });
+    await page.getByRole("button", { name: "Try it on" }).click();
+    await page.getByRole("button", { name: "Cancel" }).waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, `6-working-${width}-${theme}`);
+    finish();
+
+    await page.getByRole("heading", { name: "Here’s your look" }).waitFor();
+    await page.getByAltText("Your new look").waitFor();
+    for (const name of ["Try something else on", "Open the full studio"])
+      assert.ok(
+        await page.getByRole("button", { name }).isVisible(),
+        `${name} is visible`,
+      );
+    await page.waitForTimeout(300);
+    await shot(page, `7-result-${width}-${theme}`);
+    await noOverflow(page, width);
+    assert.equal(network.length, 2);
+    assert.equal(await page.getByRole("alert").count(), 0);
+
+    // Trying another item starts again from the original photo.
+    await page.getByRole("button", { name: "Try something else on" }).click();
+    await page
+      .getByRole("heading", { name: "Pick something to wear" })
+      .waitFor();
+    await page.getByRole("button", { name: "Wear saved item 1" }).click();
+    await page.getByRole("button", { name: "Try it on" }).click();
+    await page.getByRole("heading", { name: "Here’s your look" }).waitFor();
+    const renders = network.filter((request) =>
+      request.url().startsWith("https://fal.run"),
+    );
+    assert.equal(renders.length, 2);
+    const [first, second] = renders.map((r) => r.postDataJSON().image_urls[0]);
+    assert.equal(first, second, "each look starts from the original photo");
+
+    await page.getByRole("button", { name: "Open the full studio" }).click();
+    await page.getByLabel("Ask Atelier").waitFor();
+    await page.getByRole("heading", { name: "Before & After" }).waitFor();
+    await shot(page, `8-studio-${width}-${theme}`);
+    assert.deepEqual(errors, []);
+  });
+
+test("guide: a bad photo and an empty fal.ai balance say what to do next", async (t) => {
+  const { page, errors } = await openSidebar(t, 380, 820, {
+    ...bothKeys,
+    "atelier.guide": "active",
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page
+    .getByLabel("Model file")
+    .setInputFiles(asFile(await syntheticGarment(page), "dress.png"));
+  const alert = page.getByRole("alert");
+  await alert.filter({ hasText: "No person found" }).waitFor();
+  const above = await page.evaluate(
+    () =>
+      document.querySelector(".sidebar-alert").getBoundingClientRect().bottom <=
+      document.querySelector(".guide").getBoundingClientRect().top,
+  );
+  assert.ok(above, "the error sits above the step it is about");
+  await shot(page, "no-person-380");
+
+  await page
+    .getByLabel("Model file")
+    .setInputFiles(asFile(await drawnPerson(page)));
+  await page.getByRole("button", { name: /Use our sample dress/ }).click();
+  await page.route("https://api.meta.ai/**", fulfillMuse(wearPlan));
+  await page.route("https://fal.run/**", (route) =>
+    route.fulfill({
+      status: 403,
+      contentType: "application/json",
+      body: '{"detail":"User is locked. Reason: Exhausted balance."}',
+    }),
+  );
+  await page.getByRole("button", { name: "Try it on" }).click();
+  await alert.filter({ hasText: "needs credit" }).waitFor();
+  await page.getByRole("link", { name: "Add credit" }).waitFor();
+  // Nothing is lost: the same button is ready again.
+  assert.ok(await page.getByRole("button", { name: "Try it on" }).isEnabled());
+  await shot(page, "no-credit-380");
+  assert.deepEqual(errors, []);
+});
+
+test("first run: wrong, swapped and unreachable keys explain themselves", async (t) => {
+  const { page, network, errors } = await openSidebar(t, 380, 820, {});
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const fal = page.getByLabel("fal.ai API key");
+  const muse = page.getByLabel("Meta Model API key");
+  const connect = page.getByRole("button", { name: "Connect", exact: true });
+
+  await connect.click();
+  await page.getByText("Paste your fal.ai key here.").waitFor();
+  await page.getByText("Paste your Meta key here.").waitFor();
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.id),
+    "connect-fal",
+  );
+
+  await fal.fill("LLM_123_meta-key-in-the-wrong-box");
+  await muse.fill("bad-muse");
+  await connect.click();
+  await page.getByText("That looks like your Meta key.").waitFor();
+  await page.getByText("Meta didn’t accept this key.").waitFor();
+  assert.equal(await muse.getAttribute("aria-invalid"), "true");
+  await shot(page, "errors-380");
+  assert.deepEqual(await storedKeys(page), {}, "rejected keys are not saved");
+
+  // Offline: keys are kept, and the person isn't stuck.
+  await page.route(/api\.fal\.ai|api\.meta\.ai/, (route) => route.abort());
+  await fal.fill("good-fal");
+  await muse.fill("good-muse");
+  await connect.click();
+  await page.getByText("fal.ai couldn’t be reached").waitFor();
+  await page.getByRole("button", { name: "Continue without checking" }).waitFor();
+  await shot(page, "offline-380");
+  assert.deepEqual(await storedKeys(page), bothKeys);
+  await page.unroute(/api\.fal\.ai|api\.meta\.ai/);
+  await page.getByRole("button", { name: "Check again" }).click();
+  await page.getByRole("heading", { name: "Add a photo of you" }).waitFor();
+
+  assert.equal(network.length, 0);
+  assert.deepEqual(errors, []);
+});
+
+test("first run: closing halfway resumes, and skipping asks for keys only at render", async (t) => {
+  const { page, network, errors } = await openSidebar(t, 380, 820, {
+    "atelier.falKey": "good-fal",
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+
+  // A key saved earlier stays connected, so only Meta is asked for.
+  await page.getByRole("button", { name: "Change fal.ai key" }).waitFor();
+  await paste(page, "#connect-muse", "good-muse");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("heading", { name: "Add a photo of you" }).waitFor();
+  await page.reload();
+  await page.getByRole("heading", { name: "Add a photo of you" }).waitFor();
+
+  // Skip, then try to render with no keys.
+  await page.getByRole("button", { name: "Skip the guide" }).click();
+  await page.getByText("Build your fitting room as you go").waitFor();
+  await page.reload();
+  await page.getByText("Build your fitting room as you go").waitFor();
+  await page.evaluate(() =>
+    chrome.storage.local.remove(["atelier.falKey", "atelier.museKey"]),
+  );
+  await page
+    .getByRole("button", { name: "I want to try on clothes virtually" })
+    .click();
+  await page
+    .getByLabel("Model file")
+    .setInputFiles(asFile(await drawnPerson(page)));
+  await page.getByAltText("Model photo").waitFor();
+  await page
+    .getByLabel("Item file")
+    .setInputFiles(asFile(await syntheticGarment(page), "dress.png"));
+  await page.getByLabel("Apply item 1").click();
+  await page.getByRole("button", { name: "Render scene" }).click();
+  await page.getByRole("heading", { name: "Connect your accounts" }).waitFor();
+  await page.getByLabel("fal.ai API key").fill("good-fal");
+  await page.getByLabel("Meta Model API key").fill("good-muse");
+  await page.getByLabel("Meta Model API key").press("Enter");
+
+  // Back where they were, with the item still chosen.
+  await page.getByRole("button", { name: "Render scene" }).waitFor();
+  assert.equal(network.length, 0);
+  assert.deepEqual(errors, []);
+});
+
+test("a key pasted into chat is never sent or shown", async (t) => {
+  const { page, network, errors } = await openSidebar(t);
+  const chat = page.getByLabel("Ask Atelier");
+  for (const key of [
+    "LLM_1234567890_abcdefgh",
+    "my key is 0a1b2c3d-1111-2222-3333-444455556666:00112233445566778899aabbccddeeff",
+  ]) {
+    await chat.fill(key);
+    await chat.press("Enter");
+    await page.getByRole("alert").filter({ hasText: "wasn’t sent" }).waitFor();
+    assert.equal(await chat.inputValue(), "");
+    assert.equal(await page.getByText(key).count(), 0);
+  }
+  await page.locator("#fal-key").waitFor();
+  assert.equal(network.length, 0);
+  assert.deepEqual(errors, []);
+});
+
+test("first run works from the keyboard alone", async (t) => {
+  const { page, errors } = await openSidebar(t, 380, 820, {});
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.getByRole("heading", { name: "Connect your accounts" }).waitFor();
+  const focused = () =>
+    page.evaluate(() => {
+      const el = document.activeElement;
+      return el?.id || el?.getAttribute("aria-label") || el?.textContent.trim();
+    });
+  const tabTo = async (name) => {
+    for (let i = 0; i < 15; i++) {
+      if ((await focused())?.startsWith(name)) return;
+      await page.keyboard.press("Tab");
+    }
+    assert.fail(`could not Tab to ${name}; stopped at ${await focused()}`);
+  };
+  await tabTo("connect-fal");
+  await page.keyboard.type("good-fal");
+  await tabTo("connect-muse");
+  await page.keyboard.type("good-muse");
+  await page.keyboard.press("Enter");
+  await page.getByRole("heading", { name: "Add a photo of you" }).waitFor();
+  assert.equal(await focused(), "guide-title");
+  await tabTo("Choose a photo");
+  const chooser = page.waitForEvent("filechooser");
+  await page.keyboard.press("Enter");
+  await (await chooser).setFiles(asFile(await drawnPerson(page)));
+  await page.getByRole("heading", { name: "Pick something to wear" }).waitFor();
+  await tabTo("Use our sample dress");
+  await page.keyboard.press("Enter");
+  await page.getByRole("heading", { name: "Ready to try it on" }).waitFor();
+  await tabTo("Try it on");
+  assert.deepEqual(errors, []);
+});
+
+test("a picture right-clicked before setup is waiting in step 2", async (t) => {
+  const { page, worker, errors } = await openSidebar(t, 380, 820, {});
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.getByRole("heading", { name: "Connect your accounts" }).waitFor();
+  const garment = await syntheticGarment(page);
+  const win = await page.evaluate(() =>
+    chrome.windows.getCurrent().then(({ id }) => id),
+  );
+  await worker.evaluate(
+    async ({ garment, win }) => {
+      await chrome.storage.session.set({
+        [`capture:${win}:test`]: { url: garment, model: false },
+      });
+      await chrome.runtime.sendMessage("capture").catch(() => {});
+    },
+    { garment, win },
+  );
+  await page.getByText("Saved for later").waitFor();
+  await paste(page, "#connect-fal", "good-fal");
+  await page.getByRole("button", { name: "Change fal.ai key" }).waitFor();
+  await paste(page, "#connect-muse", "good-muse");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page
+    .getByLabel("Model file")
+    .setInputFiles(asFile(await drawnPerson(page)));
+  await page.getByRole("button", { name: "Wear saved item 1" }).waitFor();
+  await page.waitForTimeout(300);
+  await shot(page, "captured-380");
+  await page.getByRole("button", { name: "Wear saved item 1" }).click();
+  await page.getByRole("heading", { name: "Ready to try it on" }).waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test("every identified piece shows a close-up from the photo before any paid edit", async (t) => {
+  const { page, network, errors } = await openSidebar(t, 380, 820, {
+    ...bothKeys,
+    "atelier.guide": "done",
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page
+    .getByRole("button", {
+      name: "Inspect an outfit photo and extract separate pieces",
+    })
+    .click();
+  await page
+    .getByLabel("Item file")
+    .setInputFiles(asFile(await drawnPerson(page), "outfit.png"));
+  await page.getByRole("button", { name: "Inspect packet item 1" }).click();
+  const piece = (name, box) => ({
+    name,
+    detail: `${name} worn by the person in the photo`,
+    inferred: name === "Left shoe",
+    box,
+  });
+  await page.route(
+    "https://api.meta.ai/**",
+    fulfillMuse(
+      JSON.stringify({
+        items: [
+          piece("Red shirt", [300, 250, 700, 550]),
+          piece("Blue jeans", [330, 540, 670, 900]),
+          piece("Left shoe", [310, 890, 450, 1001]),
+          piece("No position", undefined),
+          piece("Backwards", [700, 500, 300, 200]),
+          piece("Not numbers", "somewhere"),
+        ],
+      }),
+    ),
+  );
+  await page.getByRole("button", { name: "Extract objects" }).click();
+  await page.getByText("6 pieces", { exact: true }).waitFor();
+
+  const photos = await page.evaluate(async () => {
+    const images = [...document.querySelectorAll(".piece-image img")];
+    return Promise.all(
+      images.map(async (img) => {
+        await img.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 1;
+        const g = canvas.getContext("2d");
+        const { naturalWidth: w, naturalHeight: h } = img;
+        g.drawImage(img, w / 2, h / 2, 1, 1, 0, 0, 1, 1);
+        return { w, h, middle: [...g.getImageData(0, 0, 1, 1).data] };
+      }),
+    );
+  });
+  assert.equal(photos.length, 6);
+  const spills = await page.evaluate(() =>
+    [...document.querySelectorAll(".piece-image")].some((frame) => {
+      const img = frame.querySelector("img").getBoundingClientRect();
+      const box = frame.getBoundingClientRect();
+      return img.height > box.height + 1 || img.width > box.width + 1;
+    }),
+  );
+  assert.equal(spills, false, "the whole picture fits its frame");
+  const [shirt, jeans, shoe, ...whole] = photos;
+  assert.ok(shirt.middle[0] > 150 && shirt.middle[2] < 90, "shirt is red");
+  assert.equal(jeans.w, jeans.h);
+  assert.ok(shoe.w < 100, "shoe is a close-up, not the whole photo");
+  for (const photo of whole)
+    assert.deepEqual([photo.w, photo.h], [300, 600], "falls back to the photo");
+  await page.waitForTimeout(300);
+  await shot(page, "pieces-380");
+  assert.equal(network.length, 1, "one Meta request, no fal.ai edit");
   assert.deepEqual(errors, []);
 });

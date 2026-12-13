@@ -13,16 +13,24 @@ npm run build
 
 Open `chrome://extensions`, turn on Developer mode, choose **Load unpacked**, and select `.output/chrome-mv3`. Pin **VTON — Fitting Room** and open the side panel.
 
+## First run
+
+The panel opens on **Connect your accounts**, with a masked field for a fal.ai key and one for a Meta Model API key. Both are required. Each key is checked with its provider as you paste it, or when you press **Connect**. A rejected key is not saved. If a provider can't be reached, the key is saved and you can check again or continue.
+
+A three-step guide follows: add your photo, pick something to wear (a sample dress, an upload, or a picture from any website), then **Try it on**. The result offers another try-on, a download, or the full studio. **Look around first** and **Skip the guide** go straight to the studio, which asks for missing keys when you render. Closing the panel during the guide resumes it next time, but the photo must be added again because model photos are never stored.
+
+A message that looks like an API key is not sent from the chat box; the key form opens instead.
+
 ## Use the fitting room
 
 The floating bar stays in view while you scroll. **Studio** lists the main actions (**Model**, **Packet item**, **Comment** and **Recent edits**) and says why any of them is unavailable. **Packet** opens your saved items, and **Settings** holds your API keys.
 
-1. Add product images by dragging them into **My packet** or right-clicking an image and choosing **Save to VTON packet**. Add a model photo by dropping it on the stage, uploading it, or right-clicking a web image and choosing **Use as VTON model**. The model photo must show a person with a clear face; clothes and objects on their own are refused. This is checked on your device.
+1. Add product images by dragging them into **My packet** or right-clicking an image and choosing **VTON — Fitting Room › Try this on**. Add a model photo by dropping it on the stage, uploading it, or right-clicking a web image and choosing **Use as my photo**. The model photo must show a person with a clear face; clothes and objects on their own are refused. This is checked on your device.
 2. Open **My packet**. Click or drag up to nine different packet items onto the model. Remove a selection with its × or clear the selection with **Cancel**. Only **Render scene** sends the model and selected items for a single edit. Compare the result with the original or download it before closing the panel.
-3. Double-click a packet thumbnail, or use its keyboard- and touch-accessible expand button, to open a full-width preview. A preview or save never contacts a provider. If the photo shows a person from head to feet, **Add as model** puts it on the stage and starts fresh, as **Replace** does. The photo also stays in My packet. This check runs on your device with a bundled pose model (MoveNet Lightning, Apache 2.0, in `public/pose`). **Extract objects** sends the selected original photo to Muse (Meta) once to identify visible products. It does not create separate images.
+3. Double-click a packet thumbnail, or use its keyboard- and touch-accessible expand button, to open a full-width preview. A preview or save never contacts a provider. If the photo shows a person from head to feet, **Add as model** puts it on the stage and starts fresh, as **Replace** does. The photo also stays in My packet. This check runs on your device with a bundled pose model (MoveNet Lightning, Apache 2.0, in `public/pose`). **Extract objects** sends the selected original photo to Muse (Meta) once to identify visible products and where they are. Each piece is listed with a close-up cut from your photo on this device. This does not create separate images.
 4. Review the inventory and estimated details. Use **Select all** or **Clear selection** to adjust the checked pieces. The footer shows the exact number of fal.ai edits that could be billed. **Generate N images** is the explicit confirmation; each selected object is processed in its own sequential request. **Stop** aborts the current request and prevents queued requests; completed images remain available. A request already submitted may still finish and incur a charge. Closing the dialog discards unsaved images.
 5. Dragging a checked generated piece into **My packet** saves the whole checked group; dragging an unchecked generated piece saves only that image. You can also use the keyboard-accessible **Save selected** button. Saved pieces are removed from the selection. The original packet photo stays unchanged.
-6. In **Settings**, save your own keys. Object identification requires both a Meta Model API key and a fal.ai API key. For ordinary try-on rendering, fal.ai is required and Meta is optional; without Meta, VTON uses its fixed styling instruction.
+6. Change or remove your keys in **Settings**. Every render, comment edit and extraction needs both a fal.ai and a Meta Model API key.
 
 ### Edit by comment
 
@@ -30,19 +38,20 @@ Select the comment icon beside **Replace**, then click a spot in the visible pho
 
 Choose **Reply** to continue a pin’s thread on the currently visible photo, or **Add new comment** for a separate thread. Shift+Enter adds a line. Closing comments keeps this model’s threads in memory. Replacing or clearing the model, reloading or closing the panel clears them.
 
-Placing a pin is local. On submission, Muse (if configured) receives a marked copy, the instruction and up to six previous exchanges from that thread. Muse can answer questions without rendering. For edits, fal.ai receives the clean photo and the resulting prompt. Without Muse, every submission requests a fal.ai edit with the clean photo, marked reference, thread context and instruction; VTON reports completion rather than generating a conversational answer. The pin guides interpretation, not a precise mask. Charges may apply even if you cancel after sending. Compare or undo the result as with a packet render.
+Placing a pin is local. On submission, Muse receives a marked copy, the instruction and up to six previous exchanges from that thread. Muse can answer questions without rendering. For edits, fal.ai receives the clean photo and the resulting prompt. The pin guides interpretation, not a precise mask. Charges may apply even if you cancel after sending. Compare or undo the result as with a packet render.
 
 ## Provider calls, cost and limits
 
+- Key checks call `https://api.fal.ai/v1/models/pricing` and `https://api.meta.ai/v1/models`. They send only the key, never a photo, and generate nothing.
 - Object inventory calls `https://api.meta.ai/v1/chat/completions` with `muse-ember-1.1` once per **Extract objects** action. It sends the original image once. It may incur a charge under the Meta Model API account.
 - Separate object images call `https://fal.run/blackforestlabs/flux-3/klein/edit-image` once per selected product, using one image request at a time. The source image is sent for each edit. The confirmation text estimates obscured or cropped sections and gives the exact number of potential edits before submission. Provider pricing and credits vary by account; check the current provider billing pages.
-- Try-on rendering sends the model and all selected items to Muse if configured, then to fal.ai for one edit. Every paid call requires an explicit user action. There are no automatic paid retries. For extraction, a retry only targets selected, missing images and requires a new count confirmation. **Stop** prevents queued object edits, but the current submitted request may still finish and incur a charge. Closing the dialog aborts client work and discards unsaved images; a submitted provider request may still finish and be billed.
+- Try-on rendering sends the model and all selected items to Muse, then to fal.ai for one edit. Every paid call requires an explicit user action. There are no automatic paid retries. For extraction, a retry only targets selected, missing images and requires a new count confirmation. **Stop** prevents queued object edits, but the current submitted request may still finish and incur a charge. Closing the dialog aborts client work and discards unsaved images; a submitted provider request may still finish and be billed.
 - Images are normalized locally to JPEG, at most 1600 pixels on the longest edge. Imported source files must be supported image formats and under 16 MB. The generated output is expected inline; flagged, malformed or unreadable provider responses are not saved.
 - Product descriptions and provider responses are treated as untrusted text and displayed as text, not markup or OpenUI code. Only locally generated list indices enter the inventory UI description.
 
 ## Privacy and storage
 
-Provider calls go directly from the extension to the named provider endpoints. There is no application server, upload host, preview call, or network request on save. Only use photos you have permission to process; the providers' processing and retention policies apply after you submit an image.
+Provider calls go directly from the extension to the named provider endpoints. There is no application server, upload host, preview call, or network request when you save an image. Only use photos you have permission to process; the providers' processing and retention policies apply after you submit an image.
 
 The fal.ai and Meta keys stay in this browser's `chrome.storage.local`, restricted to trusted extension contexts. Keys are never synced or sent to an application server, and masked inputs clear after saving. Local extension storage is not an encrypted vault: someone with access to the browser profile or extension developer tools may read it. Removing a key here deletes the local copy, not the provider credential; revoke it with the provider if needed.
 
