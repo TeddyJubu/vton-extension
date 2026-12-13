@@ -1,12 +1,14 @@
 import { Toggle } from "@ui-sdk/react/toggle";
 import { Check, ChevronRight, Ellipsis, FolderOpen, Plus } from "lucide-react";
 import { useState, type DragEvent } from "react";
-import { dropped, internal, type Item } from "../../src/images";
+import { Button } from "../../src/components/ui/button";
+import { dragWardrobeItem, dropped, internal, type Item } from "../../src/images";
 
 export function ClothesRail({
   items,
   selected,
   busy,
+  hasModel,
   onToggleItem,
   onInspectItem,
   onAddClick,
@@ -17,7 +19,8 @@ export function ClothesRail({
   items: Item[];
   selected: Item[];
   busy: boolean;
-  onToggleItem: (item: Item) => void;
+  hasModel: boolean;
+  onToggleItem: (item: Item, pressed: boolean) => void;
   onInspectItem: (item: Item) => void;
   onAddClick: () => void;
   onOpenDrawer: () => void;
@@ -25,7 +28,6 @@ export function ClothesRail({
   onClearSelection: () => void;
 }) {
   const selectedIds = new Set(selected.map((s) => s.id));
-  const visibleItems = items.slice(0, 6);
   const [dragOver, setDragOver] = useState(false);
 
   function handleDrop(event: DragEvent<HTMLDivElement>) {
@@ -53,17 +55,20 @@ export function ClothesRail({
       <div className="clothes-rail__head">
         <div className="clothes-rail__title-group">
           <h2 className="clothes-rail__title">Clothes</h2>
-          {selected.length > 1 && (
+          {selected.length > 0 && (
             <span className="clothes-rail__count">
-              {selected.length} layered
-              <button
+              <span role="status">{selected.length} selected</span>
+              <Button
                 type="button"
                 className="clothes-rail__clear"
                 disabled={busy}
-                onClick={onClearSelection}
+                onClick={() => {
+                  document.getElementById(`wardrobe-item-${selected[0]!.id}`)?.focus();
+                  onClearSelection();
+                }}
               >
                 Clear
-              </button>
+              </Button>
             </span>
           )}
         </div>
@@ -87,20 +92,31 @@ export function ClothesRail({
       </div>
 
       <div className="clothes-rail__track">
-        {visibleItems.map((item, index) => {
+        {items.map((item, index) => {
           const isSelected = selectedIds.has(item.id);
           return (
             <div key={item.id} className="rail-tile-wrap">
               <Toggle
                 className="rail-tile"
+                id={`wardrobe-item-${item.id}`}
                 aria-label={`Wear item ${index + 1}`}
+                title={
+                  isSelected
+                    ? "Remove from try-on"
+                    : hasModel
+                      ? "Drag onto your photo or click to select"
+                      : "Click to select"
+                }
+                draggable={hasModel && !busy}
+                onDragStart={(event) => dragWardrobeItem(event.dataTransfer, item)}
                 pressed={isSelected}
                 disabled={busy}
-                onPressedChange={() => onToggleItem(item)}
+                onPressedChange={(pressed) => onToggleItem(item, pressed)}
                 onDoubleClick={() => onInspectItem(item)}
               >
                 <img
                   src={item.src}
+                  loading="lazy"
                   alt={`Clothing item ${index + 1}`}
                   draggable={false}
                 />
@@ -130,7 +146,7 @@ export function ClothesRail({
         <button
           type="button"
           className="rail-tile rail-tile--add"
-          aria-label="Add clothes photo"
+          aria-label="Add to wardrobe"
           disabled={busy}
           onClick={onAddClick}
         >

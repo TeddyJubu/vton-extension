@@ -4,6 +4,8 @@ import { Columns2, History, LoaderCircle, Undo2, Upload, X } from "lucide-react"
 import {
   lazy,
   Suspense,
+  useLayoutEffect,
+  useRef,
   useState,
   type DragEvent,
   type RefObject,
@@ -12,7 +14,7 @@ import { ImageCompare } from "../../src/components/arc/image-compare/image-compa
 import { Button } from "../../src/components/ui/button";
 import { HalftoneGlassSquircle } from "../../src/components/ui/image-generation-loader";
 import fittingSketch from "../../src/fitting-sketch.svg";
-import { dropped, internal } from "../../src/images";
+import { dropped, internal, type Item } from "../../src/images";
 import { placement } from "../../src/library";
 import type { CommentTurn, PhotoComment } from "../../src/render";
 import type { GenerationEntry } from "../../src/stylist-types";
@@ -27,6 +29,9 @@ const CommentHistory = lazy(() =>
 export function StageView({
   model,
   result,
+  selected,
+  onDropItem,
+  onRemoveItem,
   preview,
   splitMode,
   checking,
@@ -53,6 +58,9 @@ export function StageView({
 }: {
   model: string;
   result: string;
+  selected: Item[];
+  onDropItem: (id: string) => void;
+  onRemoveItem: (item: Item) => void;
   preview: boolean;
   splitMode: boolean;
   checking: boolean;
@@ -77,15 +85,28 @@ export function StageView({
   onSubmitComment: (comment: PhotoComment) => void;
   onCloseComment: () => void;
 }) {
-  const [dragOver, setDragOver] = useState(false);
+  const [dragOver, setDragOver] = useState<"photo" | "item" | null>(null);
+  const cards = useRef<HTMLDivElement>(null);
+  const canDrop = !busy && !checking && !commentPhoto;
   const visiblePhoto = preview && result ? result : model;
   const hasResult = Boolean(result && model);
   const showSplit = hasResult && splitMode && !commentPhoto;
 
+  useLayoutEffect(() => {
+    const list = cards.current;
+    if (list && !list.contains(document.activeElement)) {
+      list.scrollTop = list.scrollHeight;
+    }
+  }, [selected, model, busy]);
+
   function handleDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
-    setDragOver(false);
-    if (busy || checking || event.dataTransfer.types.includes(internal)) return;
+    setDragOver(null);
+    if (!canDrop) return;
+    if (event.dataTransfer.types.includes(internal)) {
+      if (model) onDropItem(event.dataTransfer.getData(internal));
+      return;
+    }
     const input = dropped(event.dataTransfer);
     if (input) onDropModel(input);
   }
@@ -99,10 +120,16 @@ export function StageView({
         data-busy={busy}
         onDragOver={(e) => {
           e.preventDefault();
-          if (!busy && !checking && !e.dataTransfer.types.includes(internal)) setDragOver(true);
+          const item = e.dataTransfer.types.includes(internal);
+          if (!canDrop || (item && !model)) {
+            e.dataTransfer.dropEffect = "none";
+            return;
+          }
+          e.dataTransfer.dropEffect = "copy";
+          setDragOver(item ? "item" : "photo");
         }}
         onDragLeave={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(false);
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(null);
         }}
         onDrop={handleDrop}
       >
@@ -154,6 +181,7 @@ export function StageView({
                   src={visiblePhoto}
                   alt={preview && result ? "Edited scene" : "Model photo"}
                   className="stage-photo"
+                  draggable={false}
                   data-editable={hasResult && !busy && !commentPhoto}
                   onClick={() => {
                     if (hasResult && !busy && !commentPhoto) {
@@ -163,6 +191,36 @@ export function StageView({
                 />
               )}
             </div>
+
+            {selected.length > 0 && !busy && !commentPhoto && (
+              <div
+                ref={cards}
+                className="stage-outfit"
+                role="group"
+                aria-label="Selected for try-on"
+              >
+                {selected.map((item, index) => (
+                  <Button
+                    key={item.id}
+                    type="button"
+                    className="stage-outfit__card"
+                    disabled={checking}
+                    aria-label={`Remove item ${index + 1} from try-on`}
+                    title="Remove from try-on"
+                    onClick={(event) => {
+                      const button = event.currentTarget;
+                      const next = button.nextElementSibling ?? button.previousElementSibling;
+                      if (next instanceof HTMLElement) next.focus();
+                      else document.getElementById(`wardrobe-item-${item.id}`)?.focus();
+                      onRemoveItem(item);
+                    }}
+                  >
+                    <img src={item.src} alt="" draggable={false} />
+                    <X size={14} aria-hidden="true" />
+                  </Button>
+                ))}
+              </div>
+            )}
 
             {/* Top-left: Before / After + Split toggle (only once a result exists) */}
             {hasResult && !commentPhoto && (

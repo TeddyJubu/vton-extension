@@ -165,7 +165,9 @@ function App() {
   const sampleSeeded = useRef(false);
 
   const busy = Boolean(placementUi);
-  const visiblePhoto = preview && result ? result : model;
+  // A new try-on always uses the original, not the last rendered look.
+  const stageResult = selected.length ? "" : result;
+  const visiblePhoto = preview && stageResult ? stageResult : model;
   const finishCelebration = useCallback(() => setCelebration(0), []);
 
   const refreshKeys = useCallback(async () => {
@@ -200,7 +202,6 @@ function App() {
       .then(async (existing) => {
         if (existing.length > 0) {
           setItems(existing);
-          setSelected([existing[0]!]);
           return;
         }
         if (sampleSeeded.current) return;
@@ -212,9 +213,7 @@ function App() {
             new File([blob], "sample-dress.jpg", { type: blob.type || "image/jpeg" }),
           );
           await saveSample(src);
-          const seeded = await collection();
-          setItems(seeded);
-          if (seeded[0]) setSelected([seeded[0]]);
+          setItems(await collection());
         } catch {
           // Non-fatal if sample asset unavailable.
         }
@@ -321,19 +320,9 @@ function App() {
           toast.success("Photo added");
         } else {
           await store(src);
-          const next = await collection();
-          setItems(next);
-          const added = next.find((item) => item.src === src) ?? next[0];
-          if (added) {
-            setSelected((curr) =>
-              curr.length >= maxSceneItems ||
-              curr.some((entry) => entry.id === added.id)
-                ? curr
-                : [...curr, added],
-            );
-          }
+          setItems(await collection());
           toast.success(
-            setup === "ready" ? "Added to Clothes" : "Saved for later",
+            setup === "ready" ? "Added to wardrobe" : "Saved for later",
           );
         }
       } catch (e) {
@@ -347,7 +336,7 @@ function App() {
     [replaceModel, setup],
   );
 
-  // Listen for right-click Chrome context menu captures ("Try this on" / "Use as my photo")
+  // Listen for right-click Chrome context menu captures.
   const importPhotoRef = useRef(importPhoto);
   importPhotoRef.current = importPhoto;
   useEffect(() => {
@@ -357,30 +346,26 @@ function App() {
   }, []);
 
   const toggleItem = useCallback(
-    (item: Item) => {
-      if (busy || inspected) return;
+    (item: Item, pressed: boolean) => {
+      if (busy || checking || inspected) return;
       if (commentPhoto) {
         setError(Error("Finish or close your detail edit first."));
+        return;
+      }
+      if (pressed && selected.length >= maxSceneItems) {
+        if (selected.some((entry) => entry.id === item.id)) return;
+        setError(Error(`Try on up to ${maxSceneItems} items. Remove one to add another.`));
         return;
       }
       setError(undefined);
       setSelected((current) => {
         const exists = current.some((entry) => entry.id === item.id);
-        if (exists) {
-          return current.filter((entry) => entry.id !== item.id);
-        }
-        if (current.length >= maxSceneItems) {
-          setError(
-            Error(
-              `One try-on can layer up to ${maxSceneItems} items. Deselect one to add another.`,
-            ),
-          );
-          return current;
-        }
-        return [...current, item];
+        if (exists === pressed) return current;
+        if (!pressed) return current.filter((entry) => entry.id !== item.id);
+        return current.length < maxSceneItems ? [...current, item] : current;
       });
     },
-    [busy, inspected, commentPhoto],
+    [busy, checking, inspected, commentPhoto, selected],
   );
 
   const removeItem = useCallback(async (item: Item) => {
@@ -590,6 +575,7 @@ function App() {
           setResult(image);
           setPreview(false);
           setSplitMode(false);
+          setSelected([]);
           setGenerations((curr) => [...curr, nextGen].slice(-MAX_GENERATIONS));
         });
 
@@ -685,7 +671,7 @@ function App() {
         // Stage real UI-SDK Toggle controls in ClothesRail when visible, with reversible fallback.
         const snapshot = studioAgent.snapshot();
         const changes: Array<{ ref: string; key: string; value: boolean }> = [];
-        items.slice(0, 6).forEach((item, idx) => {
+        items.forEach((item, idx) => {
           const label = `Wear item ${idx + 1}`;
           const ctrl = snapshot.find((c) => c.label === label);
           if (!ctrl) return;
@@ -723,6 +709,7 @@ function App() {
       restoreLook: (generationIdToRestore) => {
         const found = generations.find((g) => g.id === generationIdToRestore);
         if (!found) return;
+        setSelected([]);
         setResult(found.src);
         setPreview(true);
         setSplitMode(false);
@@ -731,6 +718,7 @@ function App() {
       compareLook: (generationIdToCompare) => {
         const found = generations.find((g) => g.id === generationIdToCompare);
         if (!found) return;
+        setSelected([]);
         setResult(found.src);
         setPreview(true);
         setSplitMode(true);
@@ -769,7 +757,7 @@ function App() {
   // Adaptive footer state
   const showTryOnCta = Boolean(model && selected.length > 0);
   const showResultCtas = Boolean(model && result && !showTryOnCta);
-  const canUndo = Boolean((preview && result) || stagedHandle);
+  const canUndo = Boolean((preview && stageResult) || stagedHandle);
 
   const shellStyle = useMemo<CSSProperties>(
     () =>
@@ -952,7 +940,15 @@ function App() {
             {/* Layer 1 + 2: Hero Photo Stage */}
             <StageView
               model={model}
-              result={result}
+              result={stageResult}
+              selected={selected}
+              onDropItem={(id) => {
+                const item = items.find((entry) => entry.id === id);
+                if (!item) return;
+                setDrawerOpen(false);
+                toggleItem(item, true);
+              }}
+              onRemoveItem={(item) => toggleItem(item, false)}
               preview={preview}
               splitMode={splitMode}
               checking={checking}
@@ -992,7 +988,8 @@ function App() {
             <ClothesRail
               items={items}
               selected={selected}
-              busy={busy}
+              busy={busy || checking || !!commentPhoto}
+              hasModel={Boolean(model)}
               onToggleItem={toggleItem}
               onInspectItem={(item) => {
                 if (!busy) setInspected(item);
@@ -1000,7 +997,10 @@ function App() {
               onAddClick={() => itemInput.current?.click()}
               onOpenDrawer={() => setDrawerOpen(true)}
               onDropItem={(input) => void importPhoto(input, false)}
-              onClearSelection={() => setSelected([])}
+              onClearSelection={() => {
+                setError(undefined);
+                setSelected([]);
+              }}
             />
 
             {/* Layer 1: Single Adaptive Primary Action Footer */}
@@ -1044,7 +1044,7 @@ function App() {
                     </Button>
                   </div>
                   <p className="vton-footer__note">
-                    Select another item to try a new look.
+                    Drag an item onto your photo or click to select.
                   </p>
                 </>
               ) : (
@@ -1052,7 +1052,7 @@ function App() {
                   <Button
                     type="button"
                     className="vton-btn-primary"
-                    disabled={busy || !selected.length}
+                    disabled={busy || checking || !selected.length}
                     data-agent-confirm="Sends your photo and selected clothes to Meta and fal.ai to render a try-on. Charges may apply."
                     onClick={() => void runTryOn()}
                   >
@@ -1066,7 +1066,7 @@ function App() {
                   <p className="vton-footer__note">
                     {selected.length
                       ? "Sends your photo and clothes to Meta and fal.ai. Charges may apply."
-                      : "Select an item of clothing to try it on."}
+                      : "Drag an item onto your photo or click to select."}
                   </p>
                 </>
               )}
@@ -1094,7 +1094,7 @@ function App() {
         onOpenChange={setDrawerOpen}
         items={items}
         selected={selected}
-        busy={busy}
+        busy={busy || checking || !!commentPhoto}
         hasModel={Boolean(model)}
         onToggleItem={toggleItem}
         onInspectItem={(item) => {

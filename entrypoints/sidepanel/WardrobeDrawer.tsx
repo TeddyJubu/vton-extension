@@ -6,11 +6,12 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@ui-sdk/react/dialog";
+import { Toggle } from "@ui-sdk/react/toggle";
 import { Check, Expand, Plus, Sparkles, X } from "lucide-react";
 import { useEffect, useState, type CSSProperties, type DragEvent } from "react";
 import { Button } from "../../src/components/ui/button";
 import { plural } from "../../src/format";
-import { dropped, internal, type Item } from "../../src/images";
+import { dragWardrobeItem, dropped, internal, type Item } from "../../src/images";
 import { maxSceneItems } from "../../src/render";
 import FolderFloat from "./FolderFloat";
 
@@ -34,7 +35,7 @@ export function WardrobeDrawer({
   selected: Item[];
   busy: boolean;
   hasModel: boolean;
-  onToggleItem: (item: Item) => void;
+  onToggleItem: (item: Item, pressed: boolean) => void;
   onInspectItem: (item: Item) => void;
   onRemoveItem: (item: Item) => void;
   onAddFile: () => void;
@@ -43,10 +44,12 @@ export function WardrobeDrawer({
 }) {
   const [folderOpen, setFolderOpen] = useState(true);
   const [dragOver, setDragOver] = useState(false);
+  const [dragging, setDragging] = useState(false);
 
   // Auto-fan the playful physics folder whenever the drawer opens.
   useEffect(() => {
     if (open) setFolderOpen(true);
+    else setDragging(false);
   }, [open]);
 
   const selectedIds = new Set(selected.map((s) => s.id));
@@ -60,10 +63,11 @@ export function WardrobeDrawer({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogBackdrop className="sheet-backdrop" />
+    <Dialog open={open} onOpenChange={onOpenChange} modal="trap-focus">
+      <DialogBackdrop className="sheet-backdrop" data-dragging={dragging} />
       <DialogContent
         className="wardrobe-sheet"
+        data-dragging={dragging}
         inert={!open}
         aria-label="Wardrobe"
       >
@@ -81,6 +85,7 @@ export function WardrobeDrawer({
             <Button
               type="button"
               className="compact-btn"
+              aria-label="Add to wardrobe"
               onClick={onAddFile}
               disabled={busy}
             >
@@ -133,13 +138,18 @@ export function WardrobeDrawer({
                       } as CSSProperties
                     }
                   >
-                    <button
-                      type="button"
+                    <Toggle
                       className="wardrobe-card__img-btn"
                       aria-label={`Select saved item ${index + 1}`}
-                      aria-pressed={isSelected}
+                      pressed={isSelected}
                       disabled={busy}
-                      onClick={() => onToggleItem(item)}
+                      draggable={hasModel && !busy}
+                      onDragStart={(event) => {
+                        dragWardrobeItem(event.dataTransfer, item);
+                        setDragging(true);
+                      }}
+                      onDragEnd={() => setDragging(false)}
+                      onPressedChange={(pressed) => onToggleItem(item, pressed)}
                       onDoubleClick={() => onInspectItem(item)}
                     >
                       <img
@@ -152,7 +162,7 @@ export function WardrobeDrawer({
                           <Check size={11} strokeWidth={3} />
                         </span>
                       )}
-                    </button>
+                    </Toggle>
                     <div className="wardrobe-card__tools">
                       <button
                         type="button"

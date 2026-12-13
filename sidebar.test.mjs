@@ -214,6 +214,130 @@ test("compact studio keeps actions in view and returns focus after Stylist dismi
   assert.deepEqual(errors, []);
 });
 
+test("wardrobe drags stage one outfit locally, with keyboard removal and a single confirmed render", async (t) => {
+  const { page, network, errors } = await openSidebar(t, 320, 640, bothKeys);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const photo = page.getByAltText("Model photo");
+  const cards = page.getByRole("group", { name: "Selected for try-on" }).getByRole("button");
+  const first = button("Wear item 1");
+  const second = button("Wear item 2");
+  await first.waitFor();
+  await page.getByLabel("Model file").setInputFiles(asFile(await drawnPerson(page)));
+  await photo.waitFor();
+  await page.getByLabel("Item file").setInputFiles(asFile(await syntheticGarment(page)));
+  await second.waitFor();
+  assert.ok(await button("Try it on").isDisabled());
+
+  await first.dragTo(photo);
+  await cards.first().waitFor();
+  await first.dragTo(photo);
+  assert.equal(await cards.count(), 1);
+  assert.equal(await first.getAttribute("aria-pressed"), "true");
+  await second.press("Space");
+  await cards.nth(1).waitFor();
+  await cards.first().press("Enter");
+  assert.equal(await first.getAttribute("aria-pressed"), "false");
+  assert.ok(await cards.first().evaluate((el) => document.activeElement === el));
+  await button("Clear").press("Enter");
+  assert.equal(await cards.count(), 0);
+  assert.ok(await second.evaluate((el) => document.activeElement === el));
+  assert.ok(await button("Try it on").isDisabled());
+
+  await button("Open wardrobe").click();
+  // The drawer covers the photo until the pointer actually starts moving.
+  const saved = button("Select saved item 2");
+  await saved.hover();
+  const target = await photo.boundingBox();
+  await page.mouse.down();
+  await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 12 });
+  await page.locator('.stage-frame[data-over="item"]').waitFor();
+  await page.mouse.up();
+  await page.locator(".wardrobe-sheet").waitFor({ state: "detached" });
+  await cards.first().waitFor();
+  await first.dragTo(photo);
+  await cards.nth(1).waitFor();
+  const render = button("Try on 2 items");
+  assert.ok(await render.getAttribute("data-agent-confirm"));
+  assert.equal(network.length, 0);
+  await noOverflow(page);
+
+  const sources = await Promise.all([photo, second.locator("img"), first.locator("img")]
+    .map((img) => img.getAttribute("src")));
+  const result = await syntheticGarment(page, "#2563eb");
+  await page.route("https://api.meta.ai/**", fulfillMuse(wearPlan));
+  await page.route("https://fal.run/**", (route) =>
+    route.fulfill({ json: { images: [{ url: result }] } }),
+  );
+  await render.click();
+  await page.getByAltText("Edited scene").waitFor();
+  assert.equal(network.length, 2);
+  assert.deepEqual(network[1].postDataJSON().image_urls, sources);
+  assert.equal(await cards.count(), 0);
+  await second.dragTo(page.getByAltText("Edited scene"));
+  await photo.waitFor();
+  await cards.first().press("Enter");
+  await page.getByAltText("Edited scene").waitFor();
+  assert.ok(await second.evaluate((el) => document.activeElement === el));
+  assert.deepEqual(errors, []);
+});
+
+test("the full clothes row stays usable at the nine-item limit", async (t) => {
+  const { page, network, errors } = await openSidebar(t, 320, 560, bothKeys);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const tile = (n) => page.getByRole("button", { name: `Wear item ${n}`, exact: true });
+  await tile(1).waitFor();
+  await page.getByLabel("Model file").setInputFiles(asFile(await drawnPerson(page)));
+  const photo = page.getByAltText("Model photo");
+  await photo.waitFor();
+  for (let i = 2; i <= 10; i++) {
+    const garment = await syntheticGarment(page, `hsl(${i * 30} 40% 42%)`);
+    await page.getByLabel("Item file").setInputFiles(asFile(garment));
+    await tile(i).waitFor();
+  }
+  for (let i = 1; i <= 8; i++) await tile(i).press("Enter");
+  await tile(10).dragTo(photo);
+  await page.getByRole("button", { name: "Try on 9 items" }).waitFor();
+  await tile(9).dragTo(photo);
+  await page.getByRole("alert").filter({ hasText: "up to 9" }).waitFor();
+  assert.equal(await tile(9).getAttribute("aria-pressed"), "false");
+  const cards = page.getByRole("group", { name: "Selected for try-on" }).getByRole("button");
+  assert.equal(await cards.count(), 9);
+  await cards.last().click();
+  assert.equal(await tile(10).getAttribute("aria-pressed"), "false");
+  await noOverflow(page);
+  assert.equal(network.length, 0);
+  assert.deepEqual(errors, []);
+});
+
+test("cancelled or failed try-ons preserve the selection", async (t) => {
+  const { page, errors } = await openSidebar(t, 380, 820, bothKeys);
+  await page.getByLabel("Model file").setInputFiles(asFile(await drawnPerson(page)));
+  await page.getByAltText("Model photo").waitFor();
+  const tile = page.getByRole("button", { name: "Wear item 1" });
+  const render = page.getByRole("button", { name: "Try it on" });
+  await tile.click();
+  const held = Promise.withResolvers();
+  await page.route("https://api.meta.ai/**", async (route) => {
+    await held.promise;
+    await route.fulfill({ status: 500 });
+  });
+  const started = page.waitForRequest("https://api.meta.ai/**");
+  await render.click();
+  await started;
+  assert.ok(await tile.isDisabled());
+  assert.ok(await page.getByRole("button", { name: "Rendering…" }).isDisabled());
+  await page.getByRole("button", { name: "Cancel" }).click();
+  held.resolve();
+  const remove = page.getByRole("button", { name: "Remove item 1 from try-on" });
+  await remove.waitFor();
+  await render.click();
+  await page.locator(".vton-alert").waitFor();
+  assert.ok(await remove.isEnabled());
+  assert.ok(await render.isEnabled());
+  assert.deepEqual(errors, []);
+});
+
 test("core try-on, playful physics FolderFloat drawer, before/after split, and undo", async (t) => {
   const { page, network, errors } = await openSidebar(t, 380, 820, bothKeys);
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -229,9 +353,11 @@ test("core try-on, playful physics FolderFloat drawer, before/after split, and u
   await page.getByLabel("Model file").setInputFiles(asFile(personSrc, "me.png"));
   await page.getByAltText("Model photo").waitFor();
 
-  // Sample dress is already selected -> main CTA becomes "Try it on" with data-agent-confirm
+  // Saving a dress does not select it for the next render.
   const tryBtn = page.getByRole("button", { name: "Try it on" });
   await tryBtn.waitFor();
+  assert.ok(await tryBtn.isDisabled());
+  await page.getByRole("button", { name: "Wear item 1" }).press("Enter");
   assert.ok(
     await tryBtn.getAttribute("data-agent-confirm"),
     "Try it on must carry data-agent-confirm",
@@ -379,7 +505,9 @@ test("all 6 ephemeral GenUI tools summon via Stylist sheet, respect confirm/reve
     });
   });
 
-  // Render 1st look (2 items layered!)
+  // Render the first outfit with both saved pieces.
+  await page.getByRole("button", { name: "Wear item 1" }).click();
+  await page.getByRole("button", { name: "Wear item 2" }).click();
   await page.getByRole("button", { name: "Try on 2 items" }).click();
   await page.getByAltText("Edited scene").waitFor();
 
@@ -494,6 +622,8 @@ test("all 6 ephemeral GenUI tools summon via Stylist sheet, respect confirm/reve
   assert.equal(await page.locator(".staging-bar").count(), 0);
 
   // --- Tool 5: LookCompareStrip (summoned by contextual "3 looks" pill!) ---
+  await page.getByRole("button", { name: "Wear item 1" }).click();
+  await page.getByAltText("Model photo").waitFor();
   await page.getByRole("button", { name: /Compare 3 session looks/i }).click();
   await sheet.getByRole("heading", { name: "Compare try-ons" }).waitFor();
   await page.getByRole("button", { name: "Restore to stage" }).waitFor();
@@ -503,9 +633,13 @@ test("all 6 ephemeral GenUI tools summon via Stylist sheet, respect confirm/reve
   await sheet.getByRole("button", { name: "Swap sides" }).click();
   await sheet.getByRole("button", { name: "Change left try-on" }).click();
   await sheet.getByRole("button", { name: /^Choose / }).click();
+  await sheet.getByRole("button", { name: "Restore to stage" }).click();
+  await page.getByAltText("Edited scene").waitFor();
+  assert.equal(await page.locator(".rail-tile[data-pressed]").count(), 0);
 
   // --- Tool 4: SheetPieceExtractor ---
-  await ask.click();
+  await sheet.waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Open Stylist tools" }).click();
   await cmdInput.fill("Extract pieces from my dress photo");
   await cmdInput.press("Enter");
   await sheet.getByRole("heading", { name: "Extract outfit pieces" }).waitFor();
@@ -576,6 +710,7 @@ test("first run connects keys locally, preserves right-click capture, and enters
   // Drops straight into the calm fixed Fitting Room (no multi-step guide)
   await page.getByRole("button", { name: "Add your full-body photo" }).waitFor();
   await page.getByRole("button", { name: "Wear item 1" }).waitFor();
+  assert.equal(await page.locator(".rail-tile[data-pressed]").count(), 0);
 
   // Keys stay strictly in local storage, never sync storage
   assert.deepEqual(await page.evaluate(() => chrome.storage.sync.get(null)), {});
