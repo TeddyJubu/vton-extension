@@ -108,8 +108,7 @@ export function ApiSettings({ disabled }: { disabled: boolean }) {
         <LockKeyhole aria-hidden="true" /> Your API keys
       </h2>
       <p>
-        VTON needs both. Keys are saved in this browser only, and each one is
-        sent only to the service it belongs to.
+        Both keys stay in this browser. Each goes only to its own provider.
       </p>
       <KeyField provider="fal" disabled={disabled} />
       <KeyField provider="muse" disabled={disabled} />

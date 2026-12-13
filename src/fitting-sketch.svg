@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 360" fill="none">
+  <defs>
+    <linearGradient id="silk" x2=".86" y2=".5">
+      <stop stop-color="#d6d0c4"/>
+      <stop offset=".32" stop-color="#fffdf6"/>
+      <stop offset=".8" stop-color="#f9f7ef"/>
+      <stop offset="1" stop-color="#dcd6cb"/>
+    </linearGradient>
+    <linearGradient id="wool">
+      <stop stop-color="#393733"/>
+      <stop offset=".3" stop-color="#504d47"/>
+      <stop offset=".49" stop-color="#242422"/>
+      <stop offset=".8" stop-color="#44413d"/>
+      <stop offset="1" stop-color="#272725"/>
+    </linearGradient>
+    <linearGradient id="leather" x2="1" y2="1">
+      <stop stop-color="#ffce69"/>
+      <stop offset="1" stop-color="#c47b28"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="122" cy="344" rx="90" ry="3" fill="#8c7761" opacity=".15"/>
+  <path d="M29 344h82m-54 4h47m26-5h89m-74 4h39" stroke="#756758" stroke-width=".7" opacity=".6"/>
+  <g stroke="#332e29" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.15">
+    <!-- Slingbacks -->
+    <path fill="#bf8460" d="m85 316-6 23 17-3 4-22m43 2 3 22 20 1-13-13-1-14"/>
+    <path fill="#242321" d="M96 329q-7 7-14 4l-16 9q-3 3 19 1l7-5 1 5h2zm49 1 2 13h2l1-5 9 5q25 2 18-2l-17-10q-7 6-15-1"/>
+    <!-- Hair and neck -->
+    <path fill="#252422" d="M103 31Q96 12 117 11q16 0 17 18l-7 17-18-6Z"/>
+    <path fill="#272522" d="M128 17c-3-9 15-13 16-3 4 9-5 13-11 12m2-13q17-9 9 8m-12 2q13 3 9 11"/>
+    <path fill="#d7a07b" d="m113 40-1 14-11 7 26 26 9-29-9-9-1-20z"/>
+    <path fill="#a96848" stroke="none" d="m113 42 12-6-1 6-11 12z"/>
+    <path fill="#e2b08d" d="M104 23q-1 10-4 14l3 1q1 11 6 10 10-2 14-12 7 0 5-7-2-4-6 2l-1-6q-5 1-12-7z"/>
+    <path fill="#282726" d="M100 27q7-2 13 1l10 1-10 1q-1 6-7 5-4-1-4-6z"/>
+    <path d="m104 41 5-.5m12-5q5 1 4-5m-21-5 5-1m24-6q-8-8-21-5" stroke-width=".8"/>
+    <path d="M111 16q5 6 17 8m-12-9 13 5m6-4q4-5 7-3" stroke="#73695c" stroke-width=".85"/>
+    <ellipse cx="124" cy="38" rx="2" ry="3.5" stroke="#a7722f" fill="#fbcb67"/>
+    <!-- Arms -->
+    <path fill="#dcaa85" d="m79 107-3 23-5 46-2 12 5 9 5-2 3-16-1-6 11-43 1-19zm80-7 4 15-24 26 6 13 33-30q4-6-6-23z"/>
+    <path d="m79 134-5 36m97-56-6 8m-4 5-14 17" stroke="#ab7052"/>
+    <!-- High-waisted pleated trousers -->
+    <path fill="url(#wool)" d="M99 128q-10 20-11 44l-4 60-3 13 1 7-10 72q14 7 35 5l10-72 6-18 4-57 5 68 2 13 2 65q17 2 31-5l-5-73-3-8q2-69-7-97l-9-22z"/>
+    <path fill="#21211f" stroke="none" d="M118 133q-13 73-13 91l-8 74 3-62-11 82 9-92zm6 55 1-35 9 6 11 111-4-12-4-41-2 34zm18-55q13 41 12 93l3 19 5 77 4-1-8-81q1-64-7-94z"/>
+    <path d="M107 138 96 226l-11 92m46-180 11 73 6 106m-36-151 4-23m26 14 1 13m-6 86 9 10m-36-6-11 10" stroke="#838078" stroke-width=".85"/>
+    <path d="m105 139-14 20m28-24-1 27 7 5m-7 13 8-8 6 13m-41 53 14-6m46 13 9-4m-83 81 25 4m37-1 24-5"/>
+    <!-- Blouse, turned collar and cuffs -->
+    <path fill="url(#silk)" d="m110 53-20 9q-6 2-9 14l-7 32 18 4 5-14 2 10-3 14 4 10 43-3 6-8-3-9 6-26 4 23 20-4-9-33q-2-10-13-13l-22-6-10 25z"/>
+    <path fill="#c8c1b4" stroke="none" d="m91 68 3 29-5 8-7-2zm8 20 4 18-5 12 15 9-13-4zm40 36 6-22-16 21 10-4-3 9 9-2 3-5zm13-40 8 16-4-19 11 12-10-23z"/>
+    <path fill="#fffdf7" d="m110 49-8 10 4 16 5-9 11 13zm17-2 9 8-3 20-6-10-5 14z"/>
+    <path fill="#fdfaf2" d="m74 101 20 5-2 12-20-5zm80 1 21-6 4 12-22 6z"/>
+    <path d="m76 109 11 3m74-3 13-4M90 69l6 23m-10 9 9-8m3 6 4 8-4 10m24-38-1 46m-2-46-1 35m28-32 4 10m-4 12-6 6m8-37 4-8m14 30-9-8m-57 34 11 7m19-8-5 7m8-23-7 9m-17-7 5 8" stroke-width=".9"/>
+    <path d="m102 86 9-1m-8 3 6 10 5-10" stroke="#978f83" stroke-width=".7"/>
+    <path d="M120 87h.1m-.1 12h.1m-.1 12h.1m-.1 11h.1" stroke-width="2"/>
+    <path fill="#292725" d="M98 129q21 4 47-3l2 7q-26 7-50 3z"/>
+    <path d="m114 131 11-1v6l-11 1zm7 3h5m-24-3-1 4m36-6 1 4" stroke="#d9b268" stroke-width="1.6"/>
+    <path fill="#d9a27c" d="m161 126-10 9-9 2-5 6 4-1-2 5 5 5 12-15 7-6"/>
+    <path d="m139 149 9 9 7-13" fill="#373630"/>
+    <path d="m159 126 5 6m-6-4 4 6m-93 40 12 2m-12 1 12 2" stroke="#bd852e" stroke-width="2"/>
+    <!-- Top-handle bag -->
+    <path d="M59 209q0-21 13-21t12 21m-21 0q0-17 9-17t8 17" stroke="#845023" stroke-width="2"/>
+    <path d="m71 182 2 10 5 2 1-9m-3 1 1 6" fill="#dfad8a"/>
+    <path fill="url(#leather)" d="m50 205 37 1 6 33-48-2z"/>
+    <path fill="#a96227" d="m50 206 6 12-3 19h-8z"/>
+    <path d="m55 207 3 12 30 1-1-14m-32 28 34 2m-29-33v6m22-5v6" stroke="#825124" stroke-width=".9"/>
+    <path d="M69 217h7v6h-7z" fill="#ffdd86"/>
+  </g>
+</svg>

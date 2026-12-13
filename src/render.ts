@@ -489,3 +489,45 @@ export async function render(
   update(`root = Placement("${plan.mode}")`);
   return edit([model, ...items], plan.prompt, fal, signal);
 }
+
+/**
+ * Runs a structured JSON vision/text analysis against Meta Muse Ember 1.1
+ * and validates the payload against the supplied Zod v4 schema.
+ */
+export async function analyzeWithMuse<T>(
+  images: string[],
+  system: string,
+  text: string,
+  schema: z.ZodType<T>,
+  signal: AbortSignal,
+): Promise<T> {
+  const { muse } = await requireKeys();
+  const raw = await museJSON(images, system, text, muse, signal);
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) {
+    throw Error(
+      "Muse Ember returned an unusable analysis response. Try again.",
+    );
+  }
+  return parsed.data;
+}
+
+/**
+ * Applies a holistic styling remix (e.g. from Fit Critique or Styling Recipe)
+ * to the active look using fal.ai FLUX.3 Klein while preserving identity & lighting.
+ */
+export async function remixLook(
+  base: string,
+  instruction: string,
+  signal: AbortSignal,
+): Promise<string> {
+  const clean = instruction.trim();
+  if (!clean) throw Error("Choose at least one styling adjustment first.");
+  const { fal } = await requireKeys();
+  return edit(
+    [base],
+    `Edit the first image. ${clean}\nPreserve the person's identity, face, pose, body proportions, framing, and natural studio lighting. Keep unrelated areas faithful and photorealistic.`,
+    fal,
+    signal,
+  );
+}

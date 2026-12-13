@@ -14,13 +14,13 @@
 
 .onboarding header {
   display: grid;
-  gap: 6px;
+  gap: 10px;
+  padding-block: 8px;
 }
 
 .onboarding h2 {
-  font-size: 21px;
-  line-height: 1.2;
-  letter-spacing: -0.03em;
+  font: 400 clamp(30px, 9vw, 38px)/1.08 var(--display);
+  letter-spacing: -.018em;
 }
 
 .onboarding h2:focus {
@@ -68,13 +68,17 @@
 .connect-field {
   display: grid;
   gap: 7px;
-  padding: 13px;
+  padding: 15px;
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--surface);
+  transition: border-color 180ms var(--press), background-color 180ms var(--press);
 }
 
+.connect-field:focus-within { border-color: var(--border-strong); }
+
 .connect-field[data-status="connected"] {
+  background: color-mix(in oklab, var(--success) 6%, var(--surface));
   grid-template-columns: 1fr auto;
   align-items: center;
   padding-block: 9px;
@@ -103,7 +107,7 @@
   min-height: 24px;
   align-items: center;
   gap: 4px;
-  color: var(--blue);
+  color: var(--ink);
   font-size: 12px;
   font-weight: 600;
   text-decoration: underline;

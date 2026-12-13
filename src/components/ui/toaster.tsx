@@ -21,7 +21,7 @@ interface ToastItem extends ToastOptions {
   tone: ToastTone;
 }
 
-const MAX_TOASTS = 3;
+const MAX_TOASTS = 1;
 let nextId = 1;
 let items: ToastItem[] = [];
 const listeners = new Set<() => void>();
@@ -62,9 +62,9 @@ const TONE_ICON: Record<ToastTone, ReactNode> = {
   info: <Info size={18} />,
 };
 const TONE_FUSE: Record<ToastTone, string> = {
-  success: "#4f7cf7",
-  error: "#e5484d",
-  info: "#8b8b93",
+  success: "var(--honey)",
+  error: "var(--error)",
+  info: "var(--muted)",
 };
 
 /** Fixed stacking host; mount once near the app root. */
@@ -88,8 +88,12 @@ export function Toaster() {
             title={t.title}
             description={t.description}
             icon={TONE_ICON[t.tone]}
+            background="var(--surface-raised)"
+            color="var(--ink)"
+            slideMs={220}
+            closeButton
             fuseColor={TONE_FUSE[t.tone]}
-            duration={t.duration ?? 4000}
+            duration={t.duration ?? (t.description ? 4000 : 2200)}
             actionLabel={t.actionLabel}
             onAction={t.onAction}
             onClose={() => dismiss(t.id)}
