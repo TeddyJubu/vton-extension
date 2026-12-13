@@ -33,6 +33,7 @@ import {
   type ActiveStagedHandle,
 } from "../../src/agent-bridge";
 import { Button } from "../../src/components/ui/button";
+import { StylistIcon } from "../../src/components/ui/stylist-icon";
 import { Toaster, toast } from "../../src/components/ui/toaster";
 import {
   collection,
@@ -840,10 +841,7 @@ function App() {
 
         {/* Minimal Top Bar */}
         <header className="vton-topbar">
-          <div className="vton-brand">
-            <img src={logo} alt="" className="vton-brand__logo" />
-            <span className="vton-brand__name">VTON</span>
-          </div>
+          <img src={logo} alt="VTON" className="vton-brand__logo" />
           {!connecting && (
             <div className="vton-topbar__actions">
               <button
@@ -855,7 +853,7 @@ function App() {
                 aria-expanded={stylistOpen}
                 onClick={() => setStylistOpen((open) => !open)}
               >
-                <Sparkles size={13} aria-hidden="true" />
+                <StylistIcon size={16} />
                 <span>Stylist</span>
                 <kbd aria-hidden="true">{navigator.platform.includes("Mac") ? "⌘K" : "Ctrl K"}</kbd>
               </button>

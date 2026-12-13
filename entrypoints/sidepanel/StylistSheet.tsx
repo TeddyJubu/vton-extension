@@ -12,7 +12,6 @@ import {
   Ruler,
   Scissors,
   SlidersHorizontal,
-  Sparkles,
   X,
 } from "lucide-react";
 import {
@@ -24,6 +23,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
+import { StylistIcon } from "../../src/components/ui/stylist-icon";
 import {
   stylistLibrary,
   StylistRuntimeContext,
@@ -379,7 +379,7 @@ export function StylistSheet({
                 <ArrowLeft size={14} aria-hidden="true" />
               </button>
             ) : (
-              <Sparkles size={14} aria-hidden="true" />
+              <StylistIcon size={16} />
             )}
             <DialogTitle>Stylist</DialogTitle>
             {live.recentChanges.length > 0 && !streamedOpenUI && (

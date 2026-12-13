@@ -28,23 +28,10 @@
   min-height: 36px;
 }
 
-.vton-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
 .vton-brand__logo {
-  width: 30px;
-  height: 30px;
+  width: 36px;
+  height: 36px;
   display: block;
-}
-
-.vton-brand__name {
-  font-size: 18px;
-  font-weight: 720;
-  letter-spacing: -0.045em;
-  color: var(--ink);
 }
 
 .vton-topbar__actions {
