@@ -63,6 +63,7 @@ import {
   normalize,
   remove,
   save,
+  saveSample,
   type Item,
 } from "../../src/images";
 import {
@@ -160,7 +161,11 @@ async function initialSetup(): Promise<Setup> {
     chrome.storage.local.get(GUIDE_KEY),
   ]);
   if (stored[GUIDE_KEY] === "done") return "done";
-  if (!fal || !muse) return "connect";
+  if (!fal || !muse) {
+    // Saved before any key is, so closing the panel mid-setup resumes it.
+    saveGuide("active");
+    return "connect";
+  }
   return stored[GUIDE_KEY] === "active" ? "guide" : "done";
 }
 
@@ -499,7 +504,22 @@ function App() {
     [liveState],
   );
 
-  async function importPhoto(input: File | string, isModel: boolean) {
+  const showTryOnControls = () =>
+    ensureModuleVisible(
+      {
+        id: "tryOnComposer",
+        kind: "TryOnComposer",
+        heading: "Try-on staging",
+      },
+      "Virtual Try-On",
+      "Confirm items to render your look",
+    );
+
+  async function importPhoto(
+    input: File | string,
+    isModel: boolean,
+    store: (src: string) => Promise<void> = save,
+  ) {
     cancelPendingClick();
     setError(undefined);
     const version = isModel ? ++revision.current : 0;
@@ -531,18 +551,20 @@ function App() {
           "Your full-body photo is loaded and verified on-device. Ready to add your Wardrobe Packet, Pin Comment editor, or paint the studio colors?",
         );
       } else {
-        await save(src);
+        await store(src);
         const next = await collection();
         setItems(next);
         setOpen(true);
         const added = next.find((item) => item.src === src);
-        if (guiding && added)
+        if (guiding && added) {
           setSelected((current) =>
             current.length >= maxSceneItems ||
             current.some((item) => item.id === added.id)
               ? current
               : [...current, added],
           );
+          showTryOnControls();
+        }
         ensureModuleVisible(
           {
             id: "packetWardrobe",
@@ -593,7 +615,7 @@ function App() {
     try {
       const response = await fetch("/sample-dress.jpg");
       const blob = await response.blob();
-      await importPhoto(new File([blob], "sample-dress.jpg", blob), false);
+      await importPhoto(new File([blob], "sample-dress.jpg", blob), false, saveSample);
     } catch {
       setError(Error("The sample dress didn’t load. Upload a picture instead."));
     }
@@ -620,15 +642,7 @@ function App() {
       );
     setError(undefined);
     setSelected((current) => [...current, item]);
-    ensureModuleVisible(
-      {
-        id: "tryOnComposer",
-        kind: "TryOnComposer",
-        heading: "Try-on staging",
-      },
-      "Virtual Try-On",
-      "Confirm items to render your look",
-    );
+    showTryOnControls();
   }
 
   function restoreGeneration(index: number) {
@@ -782,7 +796,8 @@ function App() {
         throw Error("Preview unavailable. Choose View edit to see the result.");
     } catch (e) {
       if (!stale()) {
-        if (e instanceof MissingKeys) setSetup("reconnect");
+        // A pin comment lives in the studio, so its alert opens Settings instead.
+        if (e instanceof MissingKeys && !comment) setSetup("reconnect");
         else setError(e as Error);
       }
     } finally {
@@ -1566,7 +1581,6 @@ function App() {
               skipLabel={setup === "connect" ? "Look around first" : "Not now"}
               onConnected={() => {
                 if (setup === "reconnect") return openStudio();
-                saveGuide("active");
                 setSetup("guide");
               }}
               onSkip={openStudio}

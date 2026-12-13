@@ -1,4 +1,4 @@
-import { del, entries, setMany } from "idb-keyval";
+import { del, entries, set, setMany } from "idb-keyval";
 
 export type Item = { id: string; src: string };
 export const internal = "application/x-atelier-item";
@@ -71,6 +71,8 @@ export async function collection(): Promise<Item[]> {
 }
 export const save = (...sources: string[]) =>
   setMany(sources.map((src) => [`${Date.now()}-${crypto.randomUUID()}`, src]));
+/** A fixed ID, so using the sample again replaces it instead of adding a copy. */
+export const saveSample = (src: string) => set("0-sample", src);
 export const remove = (id: string) => del(id);
 
 export function listen(importPhoto: (url: string, model: boolean) => void) {

@@ -774,6 +774,84 @@ test("first run: closing halfway resumes, and skipping asks for keys only at ren
   assert.deepEqual(errors, []);
 });
 
+test("first run: closing after both keys connect still opens the guide", async (t) => {
+  const { page, errors } = await openSidebar(t, 380, 820, {});
+  await paste(page, "#connect-fal", "good-fal");
+  await page.getByRole("button", { name: "Change fal.ai key" }).waitFor();
+  await paste(page, "#connect-muse", "good-muse");
+  await page.getByRole("button", { name: "Change Meta key" }).waitFor();
+  await page.reload();
+  await page.getByRole("heading", { name: "Add a photo of you" }).waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test("guide: the sample dress is saved once and can be rendered after skipping", async (t) => {
+  const { page, network, errors } = await openSidebar(t, 380, 820, {
+    "atelier.falKey": "good-fal",
+    "atelier.museKey": "good-muse",
+    "atelier.guide": "active",
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page
+    .getByLabel("Model file")
+    .setInputFiles(asFile(await drawnPerson(page)));
+  const sample = page.getByRole("button", { name: "Use our sample dress" });
+  // A double-click must not stage, or pay for, two dresses.
+  await sample.evaluate((button) => (button.click(), button.click()));
+  await page.getByRole("heading", { name: "Ready to try it on" }).waitFor();
+  await page.waitForTimeout(400);
+  await page.getByText("Sends your photo and 1 item to").waitFor();
+  await page.getByRole("button", { name: "Change item" }).click();
+  await sample.click();
+  await page.getByRole("heading", { name: "Ready to try it on" }).waitFor();
+
+  await page.getByRole("button", { name: "Skip the guide" }).click();
+  await page.getByRole("button", { name: "Render scene" }).waitFor();
+  assert.equal(await page.getByLabel("Apply item 1").count(), 1);
+  assert.equal(await page.getByLabel("Apply item 2").count(), 0);
+  assert.equal(network.length, 0);
+  assert.deepEqual(errors, []);
+});
+
+test("a pin comment survives adding missing keys in Settings", async (t) => {
+  const { page, network, errors } = await openSidebar(t);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page
+    .getByRole("button", { name: "I want to try on clothes virtually" })
+    .click();
+  await page
+    .getByLabel("Model file")
+    .setInputFiles(asFile(await drawnPerson(page)));
+  await page.getByAltText("Model photo").waitFor();
+  await page.getByLabel("Comment on photo").click();
+  await page.getByLabel("Choose an edit point").click();
+  const input = page.getByLabel("Edit instruction");
+  await input.fill("Make the jacket blue");
+  await page.getByLabel("Apply comment").click();
+
+  await page.getByRole("button", { name: "Open Settings" }).click();
+  for (const key of ["fal", "muse"]) {
+    await page.locator(`#${key}-key`).fill(`good-${key}`);
+    await page.locator(`#${key}-key`).press("Enter");
+  }
+  await page.getByText("Meta accepted it").waitFor();
+  assert.equal(await input.inputValue(), "Make the jacket blue");
+  assert.equal(await page.locator(".comment-pin").count(), 1);
+  // Saving keys never sends the comment by itself.
+  assert.equal(network.length, 0);
+
+  let sent = 0;
+  await page.route("https://api.meta.ai/**", (route) => {
+    if (isKeyCheck(route.request())) return route.fallback();
+    sent++;
+    return route.fulfill({ status: 500, body: "{}" });
+  });
+  await page.getByLabel("Apply comment").click();
+  await page.getByRole("alert").waitFor();
+  assert.ok(sent > 0);
+  assert.deepEqual(errors, []);
+});
+
 test("a key pasted into chat is never sent or shown", async (t) => {
   const { page, network, errors } = await openSidebar(t);
   const chat = page.getByLabel("Ask Atelier");
