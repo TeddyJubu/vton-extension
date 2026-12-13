@@ -91,6 +91,16 @@
   cursor: pointer;
 }
 
+.topbar-icon-btn[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--page);
+}
+
+.topbar-icon-btn:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
 .topbar-icon-btn svg {
   width: 19px;
   height: 19px;
