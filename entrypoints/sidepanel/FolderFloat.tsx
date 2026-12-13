@@ -109,7 +109,7 @@ export default function FolderFloat({
         ref={trigger}
         className="wallet"
         style={{ "--folder-color": color } as CSSProperties}
-        aria-label="Open packet"
+        aria-label={open ? "Close folder" : "Open folder"}
         aria-expanded={open}
         aria-controls="packet-tray"
         pressed={open}
@@ -123,7 +123,7 @@ export default function FolderFloat({
         </span>
         <span className="folder-front">
           <span>
-            {open ? "Close packet" : count ? "Open packet" : "Drop items here"}
+            {open ? "Close folder" : count ? "Open folder" : "Drop items here"}
           </span>
           <span className="folder-sub">{plural(count, "image")}</span>
           {count > 0 && (

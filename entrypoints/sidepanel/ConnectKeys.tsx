@@ -237,8 +237,7 @@ export function ConnectKeys({
       <header>
         <h2 id="connect-title">Connect your accounts</h2>
         <p>
-          VTON runs on your own fal.ai and Meta accounts. Paste a key from each
-          to start. Checking a key is free.
+          Add keys from fal.ai and Meta to try on clothes. Checking your keys is free.
         </p>
       </header>
       <ConnectField

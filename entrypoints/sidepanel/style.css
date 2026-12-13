@@ -3,12 +3,23 @@
 /* Arc uses CSS modules; scanning it only adds unused utilities here. */
 @source not "../../src/components/arc";
 @import "@fontsource-variable/geist/index.css";
+@import "@fontsource/instrument-serif/latin-400.css";
 @import "../../src/components/arc/foundation.css";
 
 :root {
   --font-geist: "Geist Variable";
   --font-inter: "Geist Variable";
-  --page: #f7f8fa;
+  --display: "Instrument Serif", Georgia, serif;
+  --page: oklch(99% .004 85);
+  --foreground: oklch(23% .009 65);
+  --text-secondary: oklch(45% .012 64);
+  --border: oklch(90% .008 76);
+  --border-strong: oklch(76% .012 75);
+  --surface-muted: oklch(96.5% .006 76);
+  --paper: oklch(95% .016 80);
+  --honey: oklch(83% .15 81);
+  --press: cubic-bezier(.2,.8,.25,1);
+  --settle: cubic-bezier(.22,1,.36,1);
   --glass: color-mix(in oklab, var(--surface) 84%, transparent);
   --lift: var(--shadow-raised);
   --control: var(--shadow-resting);
@@ -22,7 +33,7 @@
   --blue-dark: var(--atelier-accent-strong, var(--accent-strong));
   --blue-soft: var(--atelier-accent-soft, var(--accent-subtle));
   --blue-ink: var(--atelier-accent-ink, var(--accent-foreground));
-  --focus: color-mix(in oklab, var(--blue) 60%, transparent);
+  --focus: color-mix(in oklab, var(--blue) 40%, var(--ink));
   --error: var(--danger);
   --spring: cubic-bezier(0.2, 0.75, 0.25, 1);
   font:
@@ -36,19 +47,19 @@
 }
 
 :root[data-theme="dark"] {
-  --page: #0b0c0e;
-  --background: #0b0c0e;
-  --surface: #131519;
-  --surface-raised: #1a1d24;
-  --surface-muted: #1b1e25;
-  --surface-soft: #171a20;
-  --border: #2a2f3a;
-  --border-subtle: #1f232c;
-  --border-strong: #3e4554;
-  --foreground: #f4f6fa;
-  --text-secondary: #b4bccb;
-  --text-muted: #8b94a6;
-  --glass: rgba(19, 21, 25, 0.88);
+  color-scheme: dark;
+  --page: oklch(18% .005 65);
+  --background: var(--page);
+  --surface: oklch(23% .006 65);
+  --surface-raised: oklch(29% .008 65);
+  --surface-muted: oklch(27% .006 65);
+  --paper: oklch(28% .011 70);
+  --border: oklch(34% .008 70);
+  --border-subtle: oklch(28% .006 65);
+  --border-strong: oklch(49% .009 70);
+  --foreground: oklch(97% .008 76);
+  --text-secondary: oklch(79% .011 75);
+  --text-muted: oklch(73% .009 75);
   --danger: #ff7b82;
   --error: #ff7b82;
 }
@@ -65,16 +76,10 @@
   box-sizing: border-box;
 }
 
-html {
-  /* Keeps scroll targets clear of the floating nav. */
-  scroll-padding-top: 68px;
-  scroll-behavior: smooth;
-}
-
 html,
 body,
 #root {
-  min-width: 320px;
+  min-width: 0;
   min-height: 100%;
   margin: 0;
 }
@@ -992,16 +997,7 @@ main[data-themed] .canvas::before {
 }
 
 .api-settings {
-  max-height: calc(100dvh - 88px);
-  overflow: auto;
-  scrollbar-width: thin;
-  padding: 16px;
-  margin: 0 0 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--panel-radius);
-  background: var(--surface);
-  box-shadow: var(--lift);
-  animation: reveal 180ms var(--spring);
+  padding: 4px 0;
 }
 
 .api-settings h2 {
@@ -1027,7 +1023,7 @@ main[data-themed] .canvas::before {
   display: flex;
   flex-direction: column;
   gap: 7px;
-  padding: 15px 0;
+  padding: 14px 0 4px;
   margin-top: 10px;
   border-top: 1px solid var(--line);
 }
@@ -1064,6 +1060,16 @@ main[data-themed] .canvas::before {
   font-size: 12px;
 }
 
+.api-settings .note a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.api-settings form > [role="status"]:empty { display: none; }
+.api-settings form[data-status="error"] > [role="status"] { color: var(--error); }
+.api-settings form[data-status="connected"] > [role="status"] { color: var(--success); }
+
 .api-settings input {
   width: 100%;
   min-height: 40px;
@@ -1077,8 +1083,9 @@ main[data-themed] .canvas::before {
 }
 
 .api-settings input:focus {
-  border-color: #8bb4ed;
-  outline: 2px solid #b8d5fa66;
+  border-color: var(--focus);
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
 }
 
 .api-settings form > .row {
@@ -1207,9 +1214,8 @@ aside button {
 .inspector-header h2 {
   margin: 0;
   color: var(--ink);
-  font-size: 22px;
-  font-weight: 650;
-  letter-spacing: -0.045em;
+  font: 400 28px var(--display);
+  letter-spacing: -.018em;
   line-height: 1.2;
 }
 
@@ -1313,16 +1319,12 @@ aside button {
   justify-content: center;
   gap: 8px;
   border-radius: 13px;
-  box-shadow:
-    0 3px 14px #236ce838,
-    0 0 0 3px #2a79e80a;
+  box-shadow: var(--control);
   font-size: 14px;
 }
 
 .extract-button:hover:not(:disabled) {
-  box-shadow:
-    0 4px 17px #236ce84a,
-    0 0 0 4px #2a79e81a;
+  box-shadow: var(--lift);
 }
 
 .inspector-error {
@@ -1932,6 +1934,8 @@ aside button {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    transition-delay: 0s !important;
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;

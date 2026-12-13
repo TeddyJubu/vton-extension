@@ -269,14 +269,25 @@
 
 .toaster-stack {
   position: fixed;
-  right: 16px;
-  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-  z-index: 999999999;
+  inset: 0 0 auto;
+  margin-inline: auto;
+  z-index: 28;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  width: min(356px, calc(100vw - 32px));
+  width: min(306px, calc(100vw - 104px));
   pointer-events: none;
+}
+
+.toaster-stack .swipe-toast__card {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  box-shadow: 0 4px 18px #27190b18;
+}
+
+.toaster-stack .swipe-toast__desc {
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 /* The studio is drag-centric: toasts must never intercept drops or drags.

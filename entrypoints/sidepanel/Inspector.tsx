@@ -62,6 +62,7 @@ export function Inspector({
   >("preview");
   // Undefined until the on-device check finishes.
   const [person, setPerson] = useState<Person>();
+  const [open, setOpen] = useState(true);
   const [error, setError] = useState("");
   const [progress, setProgress] = useState("");
   const [saveStatus, setSaveStatus] = useState("");
@@ -96,7 +97,7 @@ export function Inspector({
 
   function close() {
     operation.current?.abort();
-    onClose();
+    setOpen(false);
   }
 
   async function identifyPieces() {
@@ -247,9 +248,9 @@ export function Inspector({
         for (const index of savedIndices) next.delete(index);
         return next;
       });
-      setSaveStatus(`Saved ${plural(ready.length, "image")} to My packet.`);
+      setSaveStatus(`Saved ${plural(ready.length, "image")} to your wardrobe.`);
     } catch {
-      if (alive.current) setError("Could not save to My packet. Try again.");
+      if (alive.current) setError("Could not save to your wardrobe. Try again.");
     } finally {
       saveLock.current = false;
       if (alive.current) setSaving(false);
@@ -361,8 +362,8 @@ export function Inspector({
             <span className="piece-status">
               {row.src
                 ? row.saved
-                  ? "In your packet"
-                  : "Ready · drag to packet"
+                  ? "In your wardrobe"
+                  : "Ready · drag to wardrobe"
                 : row.status === "working"
                   ? "Creating image…"
                   : row.status === "failed"
@@ -377,7 +378,8 @@ export function Inspector({
 
   return (
     <Dialog
-      open
+      open={open}
+      onOpenChangeComplete={(next) => { if (!next) onClose(); }}
       onOpenChange={(open) => {
         if (!open) close();
       }}
@@ -400,7 +402,7 @@ export function Inspector({
           <div>
             <DialogTitle>{reviewing ? "Your pieces" : "Preview"}</DialogTitle>
             <DialogDescription>
-              Your original stays in My packet.
+              Your original stays in your wardrobe.
             </DialogDescription>
           </div>
           <DialogClose className="icon-button" aria-label="Close preview">
@@ -411,7 +413,7 @@ export function Inspector({
         {phase === "preview" && (
           <div className="inspector-preview">
             <div className="inspector-photo-frame" data-person={person}>
-              <img src={item.src} alt="Enlarged packet item" />
+              <img src={item.src} alt="Enlarged wardrobe item" />
               {person === "full" && (
                 <Button className="add-model" onClick={onUseAsModel}>
                   <UserRound aria-hidden="true" />
@@ -434,7 +436,7 @@ export function Inspector({
               )}
               <Button
                 className="primary extract-button"
-                data-agent-confirm="Send this packet photo to Muse (Meta) once to identify visible products. This call may cost."
+                data-agent-confirm="Send this wardrobe photo to Muse (Meta) once to identify visible products. Charges may apply."
                 onClick={identifyPieces}
               >
                 <Sparkles aria-hidden="true" />
@@ -544,7 +546,7 @@ export function Inspector({
                   }}
                 >
                   <div>
-                    <strong>My packet</strong>
+                    <strong>Wardrobe</strong>
                     <small>Drag a selection or a single image here.</small>
                   </div>
                   <ArrowDownToLine aria-hidden="true" />

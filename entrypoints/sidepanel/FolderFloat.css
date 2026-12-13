@@ -8,7 +8,7 @@
 }
 
 .wallet {
-  --paper: var(--folder-color, #ffcf12);
+  --paper: color-mix(in oklab, var(--folder-color, var(--honey)) 60%, #f6e3bf);
   position: relative;
   filter: drop-shadow(0 4px 4px #18181b18);
   width: min(176px, 70%);
@@ -17,7 +17,7 @@
   margin-top: 10px;
   padding: 0;
   border: 0;
-  border-radius: 9px;
+  border-radius: 14px;
   background: transparent;
   text-align: left;
 }
@@ -100,7 +100,7 @@
     transparent 56%,
     #18181b09
   );
-  box-shadow: inset 0 -1px 1px #18181b12;
+  box-shadow: inset 0 -2px 3px #18181b17;
   clip-path: polygon(0 15%, 42% 15%, 56% 0, 100% 0, 100% 100%, 0 100%);
   clip-path: shape(
     from 0 23%,
@@ -116,13 +116,21 @@
   );
   color: #18181b;
   font-weight: 600;
-  font-size: 16px;
+  font-size: 15px;
   letter-spacing: -0.035em;
   line-height: 1.1;
   transform: rotateX(0deg);
   transition:
     transform 520ms var(--ff-ease),
     background-color 320ms ease;
+}
+
+.wallet .folder-front::after {
+  content: "";
+  position: absolute;
+  inset: 30% 7px 6px;
+  border-bottom: 1px dashed #57361d50;
+  pointer-events: none;
 }
 
 .folder-sub {
@@ -240,8 +248,8 @@
   content: "";
   position: absolute;
   inset: 0;
-  border: 2px solid var(--blue);
-  border-radius: 12px;
+  border: 2px solid #302923;
+  border-radius: 9px;
   pointer-events: none;
 }
 

@@ -98,14 +98,12 @@ export function CommentEditor({
   initial,
   thread,
   onSubmit,
-  onClose,
 }: {
   busy: boolean;
   initial?: PhotoComment;
   thread?: number;
   photo: HTMLImageElement;
   onSubmit: (comment: PhotoComment) => void;
-  onClose: () => void;
 }) {
   const [point, setPoint] = useState<{ x: number; y: number } | undefined>(
     initial,
@@ -114,12 +112,7 @@ export function CommentEditor({
   const input = useRef<HTMLTextAreaElement>(null);
   const ratio = photo.naturalWidth / photo.naturalHeight;
   return (
-    <div
-      className="comment-composer"
-      onKeyDown={(event) => {
-        if (event.key === "Escape") onClose();
-      }}
-    >
+    <div className="comment-composer">
       {createPortal(
         <button
           hidden={busy}
