@@ -97,7 +97,7 @@ export function ClothesRail({
           return (
             <div key={item.id} className="rail-tile-wrap">
               <Toggle
-                className="rail-tile"
+                className="stamp rail-tile"
                 id={`wardrobe-item-${item.id}`}
                 aria-label={`Wear item ${index + 1}`}
                 title={
@@ -145,7 +145,7 @@ export function ClothesRail({
 
         <button
           type="button"
-          className="rail-tile rail-tile--add"
+          className="stamp rail-tile rail-tile--add"
           aria-label="Add to wardrobe"
           disabled={busy}
           onClick={onAddClick}

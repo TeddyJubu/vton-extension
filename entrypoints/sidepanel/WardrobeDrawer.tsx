@@ -139,7 +139,7 @@ export function WardrobeDrawer({
                     }
                   >
                     <Toggle
-                      className="wardrobe-card__img-btn"
+                      className="stamp wardrobe-card__img-btn"
                       aria-label={`Select saved item ${index + 1}`}
                       pressed={isSelected}
                       disabled={busy}
