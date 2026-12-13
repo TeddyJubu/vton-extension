@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { resolve } from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
+import { setPagePicker } from "./src/image-picker.ts";
 
 /** Free key checks: "good-…" keys pass, anything else is refused. */
 const answerKeyCheck = (route) => {
@@ -75,6 +76,38 @@ async function openSidebar(
   }
   return { context, page, worker, network, errors };
 }
+
+test("image picker reports unavailable page access without leaving its button active", async (t) => {
+  const { page, errors, network } = await openSidebar(t);
+  const picker = page.getByRole("button", { name: "Pick an image from this page", exact: true });
+  await picker.click();
+  await page.getByText(/Open a regular webpage/).waitFor();
+  assert.equal(await picker.getAttribute("aria-pressed"), "false");
+  assert.deepEqual(errors, []);
+  assert.equal(network.length, 0);
+});
+
+test("image picker outlines hovered images and cleans up on Escape and repeated activation", async (t) => {
+  const { page, errors, network } = await openSidebar(t);
+  await page.evaluate(setPagePicker, true);
+  await page.evaluate(setPagePicker, true);
+  const host = page.locator("[data-atelier-picker]");
+  assert.equal(await host.count(), 1);
+  const image = page.getByAltText("VTON", { exact: true });
+  await image.hover();
+  const outline = host.locator("div").first();
+  await outline.waitFor({ state: "visible" });
+  assert.deepEqual(await outline.boundingBox(), await image.boundingBox());
+  await page.getByRole("button", { name: "Settings", exact: true }).hover();
+  await outline.waitFor({ state: "hidden" });
+  await page.keyboard.press("Escape");
+  assert.equal(await host.count(), 0);
+  await page.evaluate(setPagePicker, true);
+  await page.evaluate(setPagePicker, false);
+  assert.equal(await host.count(), 0);
+  assert.deepEqual(errors, []);
+  assert.equal(network.length, 0);
+});
 
 async function drawnPerson(page, height = 600, shirt = "#b33a3a") {
   return page.evaluate(

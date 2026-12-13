@@ -72,6 +72,7 @@ import {
   type StudioThemeConfig,
 } from "../../src/theme";
 import { ClothesRail } from "./ClothesRail";
+import { ImagePicker } from "./ImagePicker";
 import { ConnectKeys } from "./ConnectKeys";
 import { outfitColor } from "./folderColor";
 import { PaperConfetti } from "./PaperConfetti";
@@ -832,6 +833,7 @@ function App() {
           <img src={logo} alt="VTON" className="vton-brand__logo" />
           {!connecting && (
             <div className="vton-topbar__actions">
+              <ImagePicker />
               <button
                 type="button"
                 className={`stylist-trigger ${stylistOpen ? "active" : ""}`}

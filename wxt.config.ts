@@ -7,7 +7,7 @@ export default defineConfig({
   manifest: {
     name: "VTON — Fitting Room",
     minimum_chrome_version: "116",
-    permissions: ["storage", "sidePanel", "contextMenus"],
+    permissions: ["storage", "sidePanel", "contextMenus", "activeTab", "scripting"],
     host_permissions: [
       "https://fal.run/*",
       // Free key check only; renders go to fal.run.
