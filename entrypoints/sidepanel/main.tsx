@@ -1257,6 +1257,7 @@ function App() {
     renderRecentEdits: ({ heading }) => (
       <RecentEditsModule
         heading={heading}
+        themeMode={theme.mode}
         generations={generations}
         maxGenerations={MAX_GENERATIONS}
         onRestore={restoreGeneration}

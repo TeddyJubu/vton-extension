@@ -245,7 +245,7 @@ export function ThemeStudioModule({
           <ColorPicker
             label="Custom accent"
             value={pickerValue}
-            background={theme.mode === "dark" ? "#1d1d1f" : "#ffffff"}
+            background={theme.mode === "dark" ? "#131519" : "#ffffff"}
             defaultSwatches={[
               { id: "rose", color: "#ed4e9d" },
               { id: "violet", color: "#7747ff" },
@@ -509,11 +509,13 @@ export function OutfitExtractorModule({
 
 export function RecentEditsModule({
   heading = "Recent edits",
+  themeMode = "light",
   generations,
   maxGenerations,
   onRestore,
 }: {
   heading?: string;
+  themeMode?: ThemeMode;
   generations: Array<{ id: number; src: string; at: number }>;
   maxGenerations: number;
   onRestore: (index: number) => void;
@@ -531,7 +533,7 @@ export function RecentEditsModule({
           <small>Latest {maxGenerations} kept · this session only</small>
           <CardSwap
             ariaLabel={heading}
-            theme="light"
+            theme={themeMode}
             width={176}
             height={228}
             cardDistance={26}

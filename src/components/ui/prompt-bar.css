@@ -1,6 +1,6 @@
 .prompt-bar {
-  --pb-bg: #ffffff;
-  --pb-ink: #26262b;
+  --pb-bg: var(--surface, #ffffff);
+  --pb-ink: var(--ink, #26262b);
 
   display: flex;
   width: min(400px, 100%);

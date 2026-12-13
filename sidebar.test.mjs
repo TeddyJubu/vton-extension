@@ -375,3 +375,97 @@ test("on-demand OutfitExtractor launches Inspector and extracts pieces with expl
   assert.equal(network.length, 2);
   assert.deepEqual(errors, []);
 });
+
+test("dark mode keeps crisp contrast across dropzone, settings, staged render, and compare controls", async (t) => {
+  const { page, errors } = await openSidebar(t, 380, 820);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+
+  // Switch to dark mode via header button
+  await page.getByRole("button", { name: "Switch to dark mode" }).click();
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
+
+  // Helper to resolve any CSS color (including oklch/color-mix) to rendered sRGB and compute WCAG contrast
+  const checkContrast = (selector) =>
+    page.evaluate((sel) => {
+      const el = document.querySelector(sel);
+      if (!el) return null;
+      const canvas = document.createElement("canvas");
+      canvas.width = 1;
+      canvas.height = 1;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      const resolveColor = (cssColor) => {
+        if (!cssColor || cssColor === "transparent") return { r: 0, g: 0, b: 0, a: 0 };
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = cssColor;
+        ctx.fillRect(0, 0, 1, 1);
+        const [r, g, b, alpha] = ctx.getImageData(0, 0, 1, 1).data;
+        return { r, g, b, a: alpha / 255 };
+      };
+      const lum = ({ r, g, b }) => {
+        const f = (c) => {
+          const s = c / 255;
+          return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+        };
+        return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+      };
+      const fg = resolveColor(getComputedStyle(el).color);
+      let bgNode = el;
+      let bg = null;
+      while (bgNode && bgNode instanceof Element) {
+        const parsed = resolveColor(getComputedStyle(bgNode).backgroundColor);
+        if (parsed.a > 0.5) {
+          bg = parsed;
+          break;
+        }
+        bgNode = bgNode.parentElement;
+      }
+      if (!bg) return null;
+      const l1 = Math.max(lum(fg), lum(bg));
+      const l2 = Math.min(lum(fg), lum(bg));
+      return { ratio: (l1 + 0.05) / (l2 + 0.05), fg, bg };
+    }, selector);
+
+  // 1. Settings drawer Save key button must have >= 4.5:1 contrast when enabled
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.locator("#fal-key").fill("dark-mode-test-key");
+  const saveContrast = await checkContrast('.api-settings form button[type="submit"]');
+  assert.ok(saveContrast && saveContrast.ratio >= 4.5, `Save key contrast too low: ${JSON.stringify(saveContrast)}`);
+  await page.locator('.api-settings form button[type="submit"]').first().click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+
+  // 2. Empty ModelStage drop-well must be dark surface with >= 7:1 title contrast
+  await page.getByRole("button", { name: "I want to try on clothes virtually" }).click();
+  await page.getByText("Drop a model here").waitFor();
+  const dropContrast = await checkContrast(".drop-title");
+  assert.ok(dropContrast && dropContrast.ratio >= 7, `Dropzone contrast too low: ${JSON.stringify(dropContrast)}`);
+  assert.ok(dropContrast.bg.r < 50 && dropContrast.bg.g < 50 && dropContrast.bg.b < 60, `Dropzone bg not dark: ${JSON.stringify(dropContrast.bg)}`);
+
+  const evidence = resolve(".wxt/vton-polish-evidence");
+  mkdirSync(evidence, { recursive: true });
+  await page.screenshot({ path: resolve(evidence, "sidebar-dark-dropzone-380.png") });
+
+  // 3. Upload model + packet item + render -> verify Render scene, Show edit, and Download contrast
+  const personSrc = await drawnPerson(page, 600, "#5b3b8c");
+  await page.getByLabel("Model file").setInputFiles(asFile(personSrc));
+  await page.getByAltText("Model photo").waitFor();
+  await page.getByRole("button", { name: "Add Wardrobe Packet & Try-On controls" }).click();
+  const garmentSrc = await syntheticGarment(page);
+  await page.getByLabel("Item file").setInputFiles(asFile(garmentSrc, "dress.png"));
+  await page.getByLabel("Apply item 1").click();
+  await page.getByRole("button", { name: "Render scene" }).waitFor();
+
+  const renderContrast = await checkContrast(".scene-selection .primary");
+  assert.ok(renderContrast && renderContrast.ratio >= 4.5, `Render scene contrast too low: ${JSON.stringify(renderContrast)}`);
+
+  await page.route("https://fal.run/**", (route) =>
+    route.fulfill({ contentType: "application/json", body: JSON.stringify({ images: [{ url: garmentSrc }] }) }),
+  );
+  await page.getByRole("button", { name: "Render scene" }).click();
+  await page.getByRole("heading", { name: "Before & After" }).waitFor();
+
+  const downloadContrast = await checkContrast("#compare a");
+  assert.ok(downloadContrast && downloadContrast.ratio >= 4.5, `Download button contrast too low: ${JSON.stringify(downloadContrast)}`);
+
+  await page.screenshot({ path: resolve(evidence, "sidebar-dark-studio-380.png") });
+  assert.deepEqual(errors, []);
+});

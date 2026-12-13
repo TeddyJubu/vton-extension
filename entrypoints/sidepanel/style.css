@@ -39,16 +39,18 @@
   --page: #0b0c0e;
   --background: #0b0c0e;
   --surface: #131519;
-  --surface-raised: #191c22;
-  --surface-muted: #1b1e24;
+  --surface-raised: #1a1d24;
+  --surface-muted: #1b1e25;
   --surface-soft: #171a20;
-  --border: #262a33;
-  --border-subtle: #1e222a;
-  --border-strong: #373c48;
-  --foreground: #f3f5f8;
-  --text-secondary: #a1a8b5;
-  --text-muted: #767e8d;
-  --glass: rgba(19, 21, 25, 0.84);
+  --border: #2a2f3a;
+  --border-subtle: #1f232c;
+  --border-strong: #3e4554;
+  --foreground: #f4f6fa;
+  --text-secondary: #b4bccb;
+  --text-muted: #8b94a6;
+  --glass: rgba(19, 21, 25, 0.88);
+  --danger: #ff7b82;
+  --error: #ff7b82;
 }
 
 @theme inline {
@@ -217,7 +219,7 @@ a svg {
   border: 1px solid transparent;
   border-radius: 10px;
   background: transparent;
-  color: #525a64;
+  color: var(--muted);
   font-size: 12px;
   font-weight: 600;
 }
@@ -225,7 +227,8 @@ a svg {
 .row button:hover:not(:disabled),
 .row a:hover {
   border-color: var(--line);
-  background: var(--surface);
+  background: var(--surface-raised, var(--surface));
+  color: var(--ink);
 }
 
 .primary {
@@ -261,8 +264,8 @@ a svg {
 .workspace > .row > .row {
   gap: 3px;
   padding: 2px;
-  background: #ffffff80;
-  border: 1px solid #ffffffc9;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
   border-radius: 14px;
   box-shadow: var(--control);
 }
@@ -274,7 +277,8 @@ a svg {
 
 .workspace button[aria-label="Clear model"]:hover,
 .remove:hover:not(:disabled) {
-  background: #fff2f2;
+  background: color-mix(in oklab, var(--error) 14%, var(--surface));
+  border-color: color-mix(in oklab, var(--error) 35%, var(--line));
   color: var(--error);
 }
 
@@ -315,12 +319,12 @@ main:has(.packet[data-open="true"]) .canvas {
   justify-content: center;
   gap: 5px;
   padding: 20px;
-  border: 1px dashed #d9dee5;
+  border: 1px dashed var(--line-strong);
   border-radius: 14px;
-  background-color: #fcfdff;
+  background-color: var(--surface-soft);
   background-image:
-    radial-gradient(ellipse at center, #fafcff 22%, transparent 84%),
-    radial-gradient(#bac5d669 0.75px, transparent 0.9px);
+    radial-gradient(ellipse at center, color-mix(in oklab, var(--surface) 75%, transparent) 22%, transparent 84%),
+    radial-gradient(color-mix(in oklab, var(--muted) 34%, transparent) 0.75px, transparent 0.9px);
   background-size:
     auto,
     16px 16px;
@@ -330,8 +334,8 @@ main:has(.packet[data-open="true"]) .canvas {
 
 .drop-well:hover:not(:disabled),
 .canvas[data-over="true"] .drop-well {
-  border-color: #a7c6ee;
-  background-color: var(--blue-soft);
+  border-color: color-mix(in oklab, var(--blue) 60%, var(--line));
+  background-color: color-mix(in oklab, var(--blue) 10%, var(--surface));
 }
 
 .drop-title {
@@ -356,12 +360,12 @@ main:has(.packet[data-open="true"]) .canvas {
   flex: 0 0 58px;
   place-items: center;
   overflow: hidden;
-  border: 1px solid #dceafa;
+  border: 1px solid color-mix(in oklab, var(--blue) 26%, var(--line));
   border-radius: 50%;
-  background: #e8f3ff;
+  background: color-mix(in oklab, var(--blue) 14%, var(--surface));
   box-shadow:
-    inset 0 1px 2px #fff,
-    0 10px 23px #458ef636;
+    inset 0 1px 2px color-mix(in oklab, white 35%, transparent),
+    0 10px 23px color-mix(in oklab, var(--blue) 20%, transparent);
   color: var(--blue);
 }
 
@@ -373,7 +377,7 @@ main:has(.packet[data-open="true"]) .canvas {
   width: 27px;
   height: 17px;
   border-radius: 50%;
-  background: #ffffff91;
+  background: color-mix(in oklab, white 35%, transparent);
   content: "";
   filter: blur(4px);
 }
@@ -398,7 +402,7 @@ main:has(.packet[data-open="true"]) .canvas {
 }
 
 main[data-themed] .canvas:not([data-over="true"]) {
-  border-color: #ffffffb3;
+  border-color: color-mix(in oklab, var(--outfit) 32%, var(--line));
   box-shadow: 0 6px 20px color-mix(in srgb, var(--outfit) 14%, transparent);
 }
 
@@ -408,9 +412,14 @@ main[data-themed] .canvas::before {
   inset: 0;
   z-index: 1;
   background:
-    linear-gradient(135deg, #ffffff9c, #ffffff38 55%, #ffffff91),
-    color-mix(in srgb, var(--outfit) 42%, transparent);
-  box-shadow: inset 0 0 16px #ffffff52;
+    linear-gradient(
+      135deg,
+      color-mix(in oklab, var(--surface) 58%, transparent),
+      color-mix(in oklab, var(--surface) 20%, transparent) 55%,
+      color-mix(in oklab, var(--surface) 52%, transparent)
+    ),
+    color-mix(in srgb, var(--outfit) 32%, transparent);
+  box-shadow: inset 0 0 16px color-mix(in oklab, var(--surface) 30%, transparent);
   pointer-events: none;
 }
 
@@ -425,14 +434,15 @@ main[data-themed] .canvas::before {
 }
 
 .row .comment-toggle {
-  background: #ffffffa6;
-  border-color: #ffffffcf;
+  background: var(--surface);
+  border-color: var(--line);
   border-radius: 10px;
 }
 
 .row .comment-toggle[data-pressed]:not(:disabled) {
-  background: var(--ink);
-  color: white;
+  background: var(--blue);
+  border-color: var(--blue);
+  color: var(--blue-ink, #fff);
 }
 
 .canvas:has(.comment-target) {
@@ -469,14 +479,12 @@ main[data-themed] .canvas::before {
 }
 
 .comment-editor {
-  margin-top: 12px;
+  margin-top: 0;
   overflow: hidden;
-  background: #ffffffef;
-  border: 1px solid #ffffffbb;
+  background: var(--surface);
+  border: 1px solid var(--line);
   border-radius: var(--panel-radius);
-  box-shadow:
-    0 8px 24px #23273a0d,
-    0 2px 4px #23273a08;
+  box-shadow: var(--control);
   backdrop-filter: blur(20px);
 }
 
@@ -487,16 +495,17 @@ main[data-themed] .canvas::before {
 
 .comment-heading {
   padding: 8px 10px 8px 16px;
-  border-bottom: 1px solid #16182210;
+  border-bottom: 1px solid var(--line);
   font-size: 15px;
   letter-spacing: -0.025em;
 }
 
 .comment-heading strong {
   font-weight: 600;
+  color: var(--ink);
 }
 .comment-heading button {
-  color: #727681;
+  color: var(--muted);
 }
 .comment-log {
   max-height: clamp(160px, 31dvh, 320px);
@@ -508,7 +517,7 @@ main[data-themed] .canvas::before {
 .comment-log article,
 .pending-comment {
   padding: 14px 15px 10px;
-  border-bottom: 1px solid #16182210;
+  border-bottom: 1px solid var(--line);
 }
 
 .comment-pair,
@@ -536,7 +545,7 @@ main[data-themed] .canvas::before {
   bottom: -9px;
   width: 2px;
   border-radius: 2px;
-  background: #e8e9ed;
+  background: var(--line);
 }
 
 .comment-avatar {
@@ -555,22 +564,23 @@ main[data-themed] .canvas::before {
 }
 
 .comment-avatar.agent {
-  background: linear-gradient(140deg, #595c69, #1b1c22);
-  color: white;
+  background: var(--blue);
+  color: var(--blue-ink, #fff);
 }
 
 .comment-message strong {
   font-size: 13px;
   font-weight: 650;
+  color: var(--ink);
 }
 .comment-message time {
   margin-left: 7px;
-  color: #737680;
+  color: var(--muted);
   font-size: 11px;
 }
 .comment-message p {
   margin-top: 2px;
-  color: #454851;
+  color: var(--ink);
   font-size: 13px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -579,14 +589,15 @@ main[data-themed] .canvas::before {
 .comment-editor .thread-reply {
   margin: 6px 0 0 34px;
   padding: 5px 6px;
-  color: #616573;
+  color: var(--muted);
   font-size: 12px;
 }
 .thread-reply svg {
   width: 13px;
 }
 .thread-reply span {
-  background: #f2f3f6;
+  background: var(--surface-soft);
+  color: var(--ink);
   padding: 1px 6px;
   font-size: 11px;
   border-radius: 5px;
@@ -598,15 +609,17 @@ main[data-themed] .canvas::before {
 
 .comment-editor .new-comment {
   justify-content: flex-start;
-  width: calc(100% - 24px);
-  margin: 11px 12px;
-  padding: 10px 12px;
-  background: #f5f6f8;
+  width: 100%;
+  margin: 8px 0 0;
+  padding: 9px 12px;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
   border-radius: 11px;
-  color: #666a76;
+  color: var(--ink);
 }
 .new-comment:hover {
-  background: #eceef2;
+  background: var(--surface-raised, var(--surface-soft));
+  border-color: var(--line-strong);
 }
 .comment-composer {
   padding: 11px 14px 13px;
@@ -615,7 +628,7 @@ main[data-themed] .canvas::before {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #606575;
+  color: var(--muted);
 }
 .comment-editor textarea {
   flex: 1;
@@ -627,6 +640,8 @@ main[data-themed] .canvas::before {
   resize: none;
   outline: none;
   border: none;
+  background: transparent;
+  color: var(--ink);
   font: inherit;
   font-size: 14px;
   line-height: 1.45;
@@ -639,7 +654,7 @@ main[data-themed] .canvas::before {
 #comment-cost {
   font-size: 11px;
   line-height: 1.4;
-  color: #666b77;
+  color: var(--muted);
 }
 
 .processing {
@@ -653,10 +668,10 @@ main[data-themed] .canvas::before {
   gap: 12px;
   overflow-y: auto;
   padding: 8px 10px;
-  background: #ffffffa8;
+  background: color-mix(in oklab, var(--surface) 82%, transparent);
   backdrop-filter: blur(10px) saturate(125%);
   color: var(--ink);
-  box-shadow: 0 3px 14px #202a380d;
+  box-shadow: var(--lift);
   text-align: center;
 }
 
@@ -679,7 +694,9 @@ main[data-themed] .canvas::before {
 }
 
 .processing button {
-  background: var(--glass);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  color: var(--ink);
   box-shadow: var(--control);
   font-size: 12px;
   min-height: 32px;
@@ -778,30 +795,30 @@ main[data-themed] .canvas::before {
   display: flex;
   min-height: 44px;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   margin-top: 8px;
   padding: 4px;
-  background: var(--glass);
-  border: 1px solid #ffffffb3;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
   box-shadow: var(--control);
-  border-radius: 15px;
+  border-radius: 14px;
 }
 
 #compare [data-pressed],
 #compare button {
   min-height: 32px;
-  padding: 6px 8px;
+  padding: 6px 9px;
   border: 1px solid transparent;
   border-radius: 10px;
   background: transparent;
-  color: #4d5661;
+  color: var(--ink);
   font-size: 12px;
 }
 
 #compare [data-pressed] {
-  border-color: #bdd7f7;
+  border-color: color-mix(in oklab, var(--blue) 45%, var(--line));
   background: var(--blue-soft);
-  color: var(--blue-dark);
+  color: var(--blue);
 }
 
 #compare a {
@@ -811,15 +828,17 @@ main[data-themed] .canvas::before {
   margin-left: auto;
   place-items: center;
   border-radius: 10px;
-  background: var(--ink);
-  color: white;
+  background: var(--blue);
+  color: var(--blue-ink, #fff);
 }
 
 #compare a:hover {
   background: var(--blue-dark);
+  color: var(--blue-ink, #fff);
 }
 #compare button:hover {
   background: var(--blue-soft);
+  color: var(--ink);
 }
 
 .hint {
@@ -853,32 +872,35 @@ main[data-themed] .canvas::before {
   gap: 7px;
 }
 
-.packet h2 small {
-  font-size: 12px;
+.packet h2 small,
+.packet h3 small {
+  font-size: 11.5px;
   display: inline-grid;
   min-width: 22px;
-  height: 21px;
-  padding: 0 5px;
+  height: 20px;
+  padding: 0 6px;
+  margin-left: 5px;
   place-items: center;
   border: 1px solid var(--line);
   border-radius: 99px;
-  background: var(--surface);
-  color: #58616b;
+  background: var(--surface-soft);
+  color: var(--muted);
   font-weight: 550;
 }
 
 .packet > .row button {
   color: var(--ink);
-  background: var(--glass);
-  border-color: #262c330c;
+  background: var(--surface-soft);
+  border-color: var(--line);
   border-radius: 99px;
   padding: 6px 12px 6px 9px;
   box-shadow: var(--control);
 }
 
 .packet > .row button:hover:not(:disabled) {
-  color: var(--blue-dark);
-  background: white;
+  color: var(--blue);
+  border-color: color-mix(in oklab, var(--blue) 45%, var(--line));
+  background: var(--blue-soft);
 }
 
 .packet > .row button svg {
@@ -923,12 +945,12 @@ main[data-themed] .canvas::before {
   height: 27px;
   padding: 0;
   place-items: center;
-  border: 1px solid #e2e6eb;
+  border: 1px solid var(--line-strong);
   border-radius: 50%;
   background: var(--glass);
   backdrop-filter: blur(8px);
   box-shadow: var(--control);
-  color: #46505b;
+  color: var(--ink);
   opacity: 1;
   transition: opacity 140ms var(--spring);
 }
@@ -940,8 +962,9 @@ main[data-themed] .canvas::before {
 }
 
 .preview-item:hover:not(:disabled) {
-  background: white;
-  color: var(--blue-dark);
+  background: var(--surface);
+  border-color: var(--blue);
+  color: var(--blue);
 }
 
 .preview-item {
@@ -1025,8 +1048,8 @@ main[data-themed] .canvas::before {
   gap: 4px;
   font-size: 11px;
   font-weight: 550;
-  color: #21644b;
-  background: #edf8f2;
+  color: var(--success);
+  background: color-mix(in oklab, var(--success) 14%, transparent);
   border-radius: 99px;
   padding: 3px 8px;
 }
@@ -1067,19 +1090,26 @@ main[data-themed] .canvas::before {
   min-height: 36px;
   flex: 1;
   padding: 6px 9px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   border-radius: 10px;
   background: var(--surface-soft);
+  color: var(--ink);
 }
 
 .api-settings form > .row button[type="submit"]:enabled {
-  color: white;
-  background: var(--ink);
-  border-color: var(--ink);
+  color: var(--blue-ink, #fff);
+  background: var(--blue);
+  border-color: var(--blue);
+}
+
+.api-settings form > .row button[type="submit"]:enabled:hover {
+  background: var(--blue-dark);
+  border-color: var(--blue-dark);
 }
 
 .api-settings button[type="button"]:enabled:hover {
-  background: #fff5f5;
+  background: color-mix(in oklab, var(--error) 14%, var(--surface));
+  border-color: color-mix(in oklab, var(--error) 40%, var(--line));
   color: var(--error);
 }
 
@@ -1087,6 +1117,7 @@ main[data-themed] .canvas::before {
   min-height: 16px;
   margin: 0;
   font-size: 12px;
+  color: var(--muted);
 }
 
 aside[role="alert"] {
@@ -1097,20 +1128,20 @@ aside[role="alert"] {
   gap: 8px;
   padding: 9px 10px;
   margin: 8px 0;
-  border: 1px solid #e8c8c8;
+  border: 1px solid color-mix(in oklab, var(--error) 42%, var(--line));
   border-radius: 14px;
-  box-shadow: 0 6px 24px #50252618;
-  background: #fffafa;
-  color: var(--error);
+  box-shadow: var(--lift);
+  background: color-mix(in oklab, var(--error) 11%, var(--surface));
+  color: var(--ink);
   font-size: 12px;
 }
 
 aside button {
   flex: 0 0 auto;
   padding: 6px 9px;
-  border: 1px solid #ead8d8;
-  border-radius: 6px;
-  background: white;
+  border: 1px solid color-mix(in oklab, var(--error) 40%, var(--line));
+  border-radius: 8px;
+  background: var(--surface);
   color: var(--error);
 }
 
@@ -1175,7 +1206,7 @@ aside button {
 
 .inspector-header h2 {
   margin: 0;
-  color: #262c33;
+  color: var(--ink);
   font-size: 22px;
   font-weight: 650;
   letter-spacing: -0.045em;
@@ -1185,6 +1216,7 @@ aside button {
 .inspector-header p {
   margin: 3px 0 0;
   font-size: 12px;
+  color: var(--muted);
 }
 
 .icon-button {
@@ -1197,12 +1229,12 @@ aside button {
   border: 1px solid var(--line);
   border-radius: 50%;
   box-shadow: var(--control);
-  background: var(--surface);
-  color: #5d6570;
+  background: var(--surface-soft);
+  color: var(--muted);
 }
 
 .icon-button:hover {
-  background: var(--page);
+  background: var(--surface-raised, var(--page));
   color: var(--ink);
 }
 
@@ -1224,7 +1256,7 @@ aside button {
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 14px;
-  background: #f1f3f5;
+  background: var(--surface-soft);
 }
 
 .inspector-photo-frame img {
@@ -1242,16 +1274,18 @@ aside button {
   min-height: 34px;
   padding: 6px 12px;
   gap: 6px;
-  border: 1px solid #ffffffc9;
-  background: #ffffffe6;
-  box-shadow: 0 2px 10px #20253526;
+  border: 1px solid var(--line-strong);
+  background: var(--glass);
+  backdrop-filter: blur(8px);
+  box-shadow: var(--lift);
   color: var(--ink);
   font-size: 12px;
   font-weight: 600;
 }
 
 .inspector-photo-frame .add-model:hover {
-  background: white;
+  background: var(--surface);
+  border-color: var(--blue);
 }
 
 .inspector-intro {
@@ -1266,7 +1300,7 @@ aside button {
   max-width: none;
   margin: 0;
   padding: 0;
-  color: #616a74;
+  color: var(--muted);
   font-size: 12px;
   line-height: 1.45;
 }
@@ -1298,9 +1332,9 @@ aside button {
   justify-content: space-between;
   gap: 9px;
   padding: 8px 9px;
-  border: 1px solid #e8c8c8;
+  border: 1px solid color-mix(in oklab, var(--error) 42%, var(--line));
   border-radius: 12px;
-  background: #fffafa;
+  background: color-mix(in oklab, var(--error) 12%, var(--surface));
   color: var(--error);
   font-size: 12px;
   overflow-wrap: anywhere;
@@ -1363,7 +1397,7 @@ aside button {
 }
 
 [data-inventory] .inspector-header p {
-  color: #60616a;
+  color: var(--muted);
 }
 
 [data-inventory] .icon-button {
@@ -1401,7 +1435,7 @@ aside button {
 }
 
 .selection-count {
-  color: #686972;
+  color: var(--muted);
   font-weight: 450;
 }
 
@@ -1411,7 +1445,7 @@ aside button {
   width: 3px;
   height: 3px;
   margin: 0 8px 3px 0;
-  background: #a1a1aa;
+  background: var(--line-strong);
   border-radius: 50%;
 }
 
@@ -1420,7 +1454,7 @@ aside button {
   padding: 0;
   border: none;
   background: transparent;
-  color: var(--blue-dark);
+  color: var(--blue);
 }
 
 .selection-toggle:hover:not(:disabled) {
@@ -1433,7 +1467,7 @@ aside button {
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 1px 2px 12px;
-  scrollbar-color: #c8ced6 transparent;
+  scrollbar-color: var(--line-strong) transparent;
   scrollbar-width: thin;
 }
 
@@ -1443,10 +1477,10 @@ aside button {
   align-items: start;
   gap: 9px;
   padding: 11px;
-  border: 1px solid #e7e7ea;
+  border: 1px solid var(--line);
   border-radius: 15px;
-  background: white;
-  box-shadow: 0 2px 4px #18181b04;
+  background: var(--surface);
+  box-shadow: var(--control);
   transition: border-color 160ms var(--spring);
 }
 
@@ -1455,7 +1489,7 @@ aside button {
 }
 .piece-row:focus-within,
 .piece-row:hover {
-  border-color: #c9c9d0;
+  border-color: var(--line-strong);
 }
 
 .piece-row[data-ready="true"] {
@@ -1495,7 +1529,7 @@ aside button {
 }
 
 .piece-index {
-  color: #73737e;
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
   font-size: 12px;
   font-weight: 600;
@@ -1517,10 +1551,10 @@ aside button {
   align-items: center;
   gap: 3px;
   padding: 3px 5px;
-  border: 1px solid #dce2e9;
+  border: 1px solid var(--line);
   border-radius: 4px;
-  background: #fff;
-  color: #515a64;
+  background: var(--surface);
+  color: var(--ink);
   font-size: 11px;
 }
 
@@ -1552,7 +1586,7 @@ aside button {
 .piece-heading h3 {
   max-width: none;
   overflow-wrap: anywhere;
-  color: #292f36;
+  color: var(--ink);
   font-size: 15px;
   letter-spacing: -0.025em;
   font-weight: 600;
@@ -1574,17 +1608,17 @@ aside button {
   place-items: center;
   border: 1px solid var(--line-strong);
   border-radius: 50%;
-  background: #fff;
-  color: #666f79;
+  background: var(--surface-soft);
+  color: var(--muted);
   transition:
     background 160ms,
     color 160ms;
 }
 
 .piece-heading button.piece-select[data-pressed] {
-  border-color: #29292e;
-  background: #29292e;
-  color: white;
+  border-color: var(--blue);
+  background: var(--blue);
+  color: var(--blue-ink, #fff);
 }
 
 .piece-heading button.piece-select svg {
@@ -1599,7 +1633,7 @@ aside button {
   gap: 8px;
   min-height: 26px;
   cursor: pointer;
-  color: #62646e;
+  color: var(--muted);
   font-size: 12px;
   line-height: 1.45;
   overflow-wrap: anywhere;
@@ -1632,7 +1666,7 @@ aside button {
 
 .inferred,
 .piece-status {
-  color: #62646e;
+  color: var(--muted);
   font-size: 11px;
   font-weight: 500;
 }
@@ -1640,7 +1674,8 @@ aside button {
 .inferred {
   display: inline-block;
   margin-top: 4px;
-  background: #f1f1f3;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
   padding: 2px 7px;
   border-radius: 6px;
 }
@@ -1652,7 +1687,7 @@ aside button {
 .inventory-empty svg {
   width: 23px;
   height: 23px;
-  color: #7b848e;
+  color: var(--muted);
   stroke-width: 1.6;
 }
 
@@ -1669,7 +1704,7 @@ aside button {
   max-width: none;
   padding: 5px 2px;
   margin: 0;
-  color: #58616b;
+  color: var(--muted);
   font-size: 12px;
 }
 
@@ -1685,7 +1720,7 @@ aside button {
   flex-direction: column;
   gap: 8px;
   padding: 13px 15px 15px;
-  box-shadow: 0 -5px 18px #18181b05;
+  box-shadow: 0 -5px 18px color-mix(in oklab, black 8%, transparent);
   border-top: 1px solid var(--line);
   background: var(--surface);
 }
@@ -1699,14 +1734,14 @@ aside button {
   border: 1px dashed var(--line-strong);
   border-radius: 12px;
   background: var(--surface-soft);
-  color: #39414a;
+  color: var(--ink);
   transition:
     border-color 150ms var(--spring),
     background-color 150ms var(--spring);
 }
 
 .packet-drop-target[data-over="true"] {
-  border-color: #8db7ed;
+  border-color: var(--blue);
   background: var(--blue-soft);
 }
 
@@ -1719,7 +1754,7 @@ aside button {
 .packet-drop-target small {
   display: block;
   margin: 2px 0 0;
-  color: #68717c;
+  color: var(--muted);
   font-size: 12px;
   line-height: 1.3;
 }
@@ -1728,7 +1763,7 @@ aside button {
   width: 16px;
   height: 16px;
   margin-left: auto;
-  color: #69727d;
+  color: var(--muted);
 }
 
 .inspector-actions {
@@ -1749,7 +1784,7 @@ aside button {
   flex: 0 0 100%;
   max-width: none;
   margin: 0;
-  color: #626b75;
+  color: var(--muted);
   font-size: 11.5px;
   line-height: 1.4;
 }
@@ -1764,49 +1799,51 @@ aside button {
 }
 
 .inspector-actions .primary {
-  border-color: transparent;
-  background: #242428;
-  color: white;
-  box-shadow: 0 2px 4px #18181b1a;
+  border-color: var(--blue);
+  background: var(--blue);
+  color: var(--blue-ink, #fff);
+  box-shadow: var(--control);
 }
 .inspector-actions .primary:hover:not(:disabled) {
-  background: #3f3f46;
+  background: var(--blue-dark);
+  border-color: var(--blue-dark);
 }
 .save-selected {
   border: 1px solid var(--line-strong);
-  background: #fff;
-  color: #414a54;
+  background: var(--surface-soft);
+  color: var(--ink);
 }
 
 .save-selected:only-of-type:enabled {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: white;
+  background: var(--blue);
+  border-color: var(--blue);
+  color: var(--blue-ink, #fff);
 }
 
 .save-selected:only-of-type:enabled:hover {
-  background: #383d45;
+  background: var(--blue-dark);
+  border-color: var(--blue-dark);
 }
 
 .save-selected:hover:not(:disabled) {
-  border-color: #b7cee9;
+  border-color: var(--blue);
   background: var(--blue-soft);
 }
 
 .closing-note {
   flex: 1 1 100%;
-  color: #68717b;
+  color: var(--muted);
   font-size: 12px;
 }
 
 .save-status {
-  color: #58616b;
+  color: var(--muted);
 }
 
 .stop-generation {
   border: 1px solid var(--line-strong);
-  background: #fff;
-  color: #444d57;
+  background: var(--surface-soft);
+  color: var(--ink);
 }
 
 @keyframes reveal {
