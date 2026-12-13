@@ -37,7 +37,6 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { Badge } from "../../src/components/arc/badge/badge";
 import { Kbd } from "../../src/components/arc/kbd/kbd";
 import { Button } from "../../src/components/ui/button";
 import { HalftoneGlassSquircle } from "../../src/components/ui/image-generation-loader";
@@ -64,6 +63,7 @@ import {
   normalize,
   remove,
   save,
+  saveSample,
   type Item,
 } from "../../src/images";
 import {
@@ -74,9 +74,11 @@ import {
 } from "../../src/library";
 import { findPerson } from "../../src/person";
 import {
+  containsKey,
   editComment,
   maxSceneItems,
-  MissingFalKey,
+  MissingKeys,
+  NeedsCredit,
   readKey,
   render,
   type CommentTurn,
@@ -91,6 +93,8 @@ import {
 } from "../../src/theme";
 import logo from "../../src/logo.svg";
 import { ApiSettings } from "./ApiSettings";
+import { ConnectKeys } from "./ConnectKeys";
+import { TryOnGuide } from "./TryOnGuide";
 import {
   ApiKeysModule,
   AtelierBoardShell,
@@ -138,6 +142,32 @@ const history = createHistory(agent, {
 
 const MAX_GENERATIONS = 6;
 const COMPOSER_MAX_HEIGHT = 112;
+
+const GUIDE_KEY = "atelier.guide";
+/**
+ * connect: first run, leads into the guide. reconnect: a render needed keys,
+ * leads back to the studio.
+ */
+type Setup = "loading" | "connect" | "guide" | "reconnect" | "done";
+
+// Losing this flag only repeats or skips the guide on the next open.
+const saveGuide = (progress: "active" | "done") =>
+  void chrome.storage.local.set({ [GUIDE_KEY]: progress }).catch(() => {});
+
+async function initialSetup(): Promise<Setup> {
+  const [fal, muse, stored] = await Promise.all([
+    readKey("fal"),
+    readKey("muse"),
+    chrome.storage.local.get(GUIDE_KEY),
+  ]);
+  if (stored[GUIDE_KEY] === "done") return "done";
+  if (!fal || !muse) {
+    // Saved before any key is, so closing the panel mid-setup resumes it.
+    saveGuide("active");
+    return "connect";
+  }
+  return stored[GUIDE_KEY] === "active" ? "guide" : "done";
+}
 
 type Generation = { id: number; src: string; at: number };
 type ChatTurn = {
@@ -187,6 +217,20 @@ function App() {
   // Studio theme state (Light/Dark + Arc accents + custom hex + outfit adaptive)
   const [theme, setTheme] = useState<StudioThemeConfig>(DEFAULT_THEME);
 
+  // First run: connect keys, then a three-step first try-on
+  const [setup, setSetup] = useState<Setup>("loading");
+  const [firstLook, setFirstLook] = useState(false);
+  const guiding = setup === "guide";
+  const onboarding = setup !== "done";
+  const openStudio = useCallback(() => {
+    saveGuide("done");
+    setFirstLook(false);
+    setSetup("done");
+  }, []);
+  useEffect(() => {
+    initialSetup().then(setSetup, () => setSetup("connect"));
+  }, []);
+
   // Core VTON studio state
   const [settings, setSettings] = useState(false);
   const [items, setItems] = useState<Item[]>([]);
@@ -208,7 +252,7 @@ function App() {
   const [accessModel, setAccessModel] = useState(false);
   const [target, setTarget] = useState("");
   const [selected, setSelected] = useState<Item[]>([]);
-  const charge = `Send the model and ${plural(selected.length, "item")} to Muse (if configured) and fal.ai for one edit. Charges may apply, even if canceled.`;
+  const charge = `Sends your photo and ${plural(selected.length, "item")} to Meta and fal.ai to make one image. They may charge your accounts, even if you cancel.`;
   const [inspected, setInspected] = useState<Item>();
   const [generations, setGenerations] = useState<Generation[]>([]);
   const [ui, setUi] = useState("");
@@ -270,7 +314,7 @@ function App() {
         })
         .catch(() => {});
     }
-  }, [settings]);
+  }, [settings, setup]);
 
   // Global Cmd/Ctrl+K shortcut to focus the prompt bar
   useEffect(() => {
@@ -344,6 +388,11 @@ function App() {
     },
     [stopStream],
   );
+
+  function celebrate() {
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+      setCelebration((value) => value + 1);
+  }
 
   function cancelPendingClick() {
     if (pendingClick.current !== undefined) {
@@ -455,7 +504,22 @@ function App() {
     [liveState],
   );
 
-  async function importPhoto(input: File | string, isModel: boolean) {
+  const showTryOnControls = () =>
+    ensureModuleVisible(
+      {
+        id: "tryOnComposer",
+        kind: "TryOnComposer",
+        heading: "Try-on staging",
+      },
+      "Virtual Try-On",
+      "Confirm items to render your look",
+    );
+
+  async function importPhoto(
+    input: File | string,
+    isModel: boolean,
+    store: (src: string) => Promise<void> = save,
+  ) {
     cancelPendingClick();
     setError(undefined);
     const version = isModel ? ++revision.current : 0;
@@ -470,9 +534,11 @@ function App() {
         if (version !== revision.current) return;
         if (person === "none")
           throw Error(
-            "No person found in that photo. Choose one where the model’s face is clear, or add clothes to My packet.",
+            "No person found in that photo. Choose one that shows a person with a clear face.",
           );
         replace(src);
+        // Changing the photo mid-guide keeps the chosen item.
+        if (guiding) setSelected(selected);
         ensureModuleVisible(
           {
             id: "modelStage",
@@ -485,9 +551,20 @@ function App() {
           "Your full-body photo is loaded and verified on-device. Ready to add your Wardrobe Packet, Pin Comment editor, or paint the studio colors?",
         );
       } else {
-        await save(src);
-        setItems(await collection());
+        await store(src);
+        const next = await collection();
+        setItems(next);
         setOpen(true);
+        const added = next.find((item) => item.src === src);
+        if (guiding && added) {
+          setSelected((current) =>
+            current.length >= maxSceneItems ||
+            current.some((item) => item.id === added.id)
+              ? current
+              : [...current, added],
+          );
+          showTryOnControls();
+        }
         ensureModuleVisible(
           {
             id: "packetWardrobe",
@@ -498,7 +575,9 @@ function App() {
           "Wardrobe Packet",
           "Collect clothes from anywhere on the web",
         );
-        toast.success("Added to My packet");
+        if (setup === "connect")
+          toast.success("Saved for later", "Connect your accounts to try it on.");
+        else if (!guiding) toast.success("Added to My packet");
       }
     } catch (e) {
       if (!isModel || version === revision.current) {
@@ -532,6 +611,16 @@ function App() {
     };
   }, [stopStream]);
 
+  async function chooseSample() {
+    try {
+      const response = await fetch("/sample-dress.jpg");
+      const blob = await response.blob();
+      await importPhoto(new File([blob], "sample-dress.jpg", blob), false, saveSample);
+    } catch {
+      setError(Error("The sample dress didn’t load. Upload a picture instead."));
+    }
+  }
+
   function choose(item: Item) {
     cancelPendingClick();
     if (controller.current || inspected) return;
@@ -553,15 +642,7 @@ function App() {
       );
     setError(undefined);
     setSelected((current) => [...current, item]);
-    ensureModuleVisible(
-      {
-        id: "tryOnComposer",
-        kind: "TryOnComposer",
-        heading: "Try-on staging",
-      },
-      "Virtual Try-On",
-      "Confirm items to render your look",
-    );
+    showTryOnControls();
   }
 
   function restoreGeneration(index: number) {
@@ -661,6 +742,14 @@ function App() {
         setCompared(false);
         setCommentPhoto(undefined);
         setSelected([]);
+        if (guiding) {
+          // The guide shows the result itself; next open goes to the studio.
+          setFirstLook(true);
+          setPreview(true);
+          setCompared(true);
+          setTurns([]);
+          saveGuide("done");
+        }
         setBlueprint((current) => {
           const nextBp = ensureBlueprintModule(
             current,
@@ -690,11 +779,14 @@ function App() {
           { id: ++generationId.current, src: image, at: Date.now() },
         ].slice(-MAX_GENERATIONS),
       );
-      toast.success(
-        comment ? "Edit applied" : "Scene rendered",
-        comment ? undefined : "Compare before & after, undo, or download.",
-      );
+      if (!guiding)
+        toast.success(
+          comment ? "Edit applied" : "Scene rendered",
+          comment ? undefined : "Compare before & after, undo, or download.",
+        );
       history.clear();
+      // The guide's slider already keeps the original next to the result.
+      if (guiding) return;
       const control = agent.snapshot().find((c) => c.label === "Show edit");
       const staged = await stageChanges(agent, [
         { ref: control?.ref ?? "Show edit", key: "pressed", value: true },
@@ -704,8 +796,9 @@ function App() {
         throw Error("Preview unavailable. Choose View edit to see the result.");
     } catch (e) {
       if (!stale()) {
-        if (e instanceof MissingFalKey) setSettings(true);
-        setError(e as Error);
+        // A pin comment lives in the studio, so its alert opens Settings instead.
+        if (e instanceof MissingKeys && !comment) setSetup("reconnect");
+        else setError(e as Error);
       }
     } finally {
       if (controller.current === job) {
@@ -733,6 +826,13 @@ function App() {
       if (!trimmed) return;
       setPromptDraft("");
       setError(undefined);
+      if (containsKey(trimmed)) {
+        setSettings(true);
+        setError(
+          Error("That looked like an API key, so it wasn’t sent. Paste it above."),
+        );
+        return;
+      }
       composeController.current?.abort();
 
       // Run deterministic OpenUI composer first
@@ -1182,10 +1282,7 @@ function App() {
         onUndoAgent={async () => {
           await history.undoSource("agent");
         }}
-        onDownload={() => {
-          if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
-            setCelebration((value) => value + 1);
-        }}
+        onDownload={celebrate}
       />
     ),
     renderCommentStudio: ({ heading }) => (
@@ -1299,6 +1396,13 @@ function App() {
   };
 
   const hasWorkspace = !!streamedOpenUI;
+  const connecting =
+    setup === "loading" || setup === "connect" || setup === "reconnect";
+  const dropsIntoPacket =
+    !!model &&
+    (guiding ||
+      (hasWorkspace &&
+        !!blueprint?.modules.some((m) => m.kind === "PacketWardrobe")));
   const latestTurn = turns.at(-1);
   const outfitAdaptiveActive = Boolean(theme.matchOutfit && model && accent);
 
@@ -1307,6 +1411,7 @@ function App() {
       <main
         className="sidebar-shell"
         data-themed={outfitAdaptiveActive || undefined}
+        data-over={(guiding && !!target) || undefined}
         style={
           {
             "--outfit": outfitAdaptiveActive ? accent : undefined,
@@ -1317,22 +1422,16 @@ function App() {
         }}
         onDragOver={(e) => {
           e.preventDefault();
-          setTarget(hasWorkspace && blueprint?.modules.some((m) => m.kind === "PacketWardrobe") ? "packet" : "model");
+          setTarget(dropsIntoPacket ? "packet" : "model");
         }}
         onDragLeave={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget as Node | null))
             setTarget("");
         }}
-        onDrop={(e) =>
-          drop(
-            e,
-            !(
-              hasWorkspace &&
-              blueprint?.modules.some((m) => m.kind === "PacketWardrobe") &&
-              !!model
-            ),
-          )
-        }
+        onDrop={(e) => {
+          if (connecting) e.preventDefault();
+          else drop(e, !dropsIntoPacket);
+        }}
       >
         {/* Compact Sidebar Header (inspired functionally by Ask AI panels) */}
         <header className="sidebar-header">
@@ -1343,10 +1442,10 @@ function App() {
               alt="VTON"
               draggable={false}
             />
-            <h1>Ask Atelier</h1>
+            <h1>{onboarding ? "VTON Fitting Room" : "Ask Atelier"}</h1>
           </div>
           <div className="sidebar-header__actions">
-            {hasWorkspace && (
+            {hasWorkspace && !onboarding && (
               <Button
                 className="header-icon-btn"
                 aria-label="Inspect OpenUI code"
@@ -1375,17 +1474,19 @@ function App() {
                 <Moon aria-hidden="true" />
               )}
             </Button>
-            <Button
-              className="header-icon-btn"
-              aria-label="Settings"
-              aria-expanded={settings}
-              title="Provider API keys"
-              data-active={settings || undefined}
-              onClick={() => setSettings((v) => !v)}
-            >
-              <KeyRound aria-hidden="true" />
-            </Button>
-            {hasWorkspace && (
+            {!connecting && (
+              <Button
+                className="header-icon-btn"
+                aria-label="Settings"
+                aria-expanded={settings}
+                title="Your API keys"
+                data-active={settings || undefined}
+                onClick={() => setSettings((v) => !v)}
+              >
+                <KeyRound aria-hidden="true" />
+              </Button>
+            )}
+            {hasWorkspace && !onboarding && (
               <Button
                 className="header-icon-btn"
                 aria-label="Reset workspace"
@@ -1426,13 +1527,13 @@ function App() {
         />
 
         {/* Optional Settings & Live OpenUI Code Inspector Drawers */}
-        {settings && (
+        {settings && !connecting && (
           <div className="sidebar-drawer">
             <ApiSettings disabled={!!controller.current} />
           </div>
         )}
 
-        {showCodeDrawer && rawOpenUI && (
+        {showCodeDrawer && rawOpenUI && !onboarding && (
           <section
             className="openui-inspector"
             aria-label="Live OpenUI Lang source"
@@ -1475,15 +1576,48 @@ function App() {
 
         {/* Main Scrollable Sidebar Body */}
         <div ref={scrollBody} className="sidebar-body">
-          {!hasWorkspace ? (
+          {setup === "loading" ? null : connecting ? (
+            <ConnectKeys
+              skipLabel={setup === "connect" ? "Look around first" : "Not now"}
+              onConnected={() => {
+                if (setup === "reconnect") return openStudio();
+                setSetup("guide");
+              }}
+              onSkip={openStudio}
+            />
+          ) : guiding ? (
+            <TryOnGuide
+              model={model}
+              checking={checking}
+              items={items}
+              selected={selected}
+              result={firstLook ? result : ""}
+              ui={ui}
+              charge={charge}
+              onUploadPhoto={() => modelInput.current?.click()}
+              onUploadItem={() => itemInput.current?.click()}
+              onSample={() => void chooseSample()}
+              onChoose={choose}
+              onChangeItem={() => setSelected([])}
+              onRender={() => void generate()}
+              onCancel={() => {
+                // Keep the item so trying again is one press.
+                const kept = selected;
+                cancel();
+                setSelected(kept);
+              }}
+              onAnother={() => {
+                // Start from the original photo, not the edited one.
+                setPreview(false);
+                setFirstLook(false);
+              }}
+              onDownload={celebrate}
+              onSkip={openStudio}
+            />
+          ) : !hasWorkspace ? (
             /* Clean Initial Sidebar (No Preloaded App!) */
             <div className="empty-sidebar">
               <div className="empty-sidebar__intro">
-                <div className="empty-sidebar__badge">
-                  <Badge tone="neutral" size="sm" dot pill>
-                    Generative UI · Fixed Catalog
-                  </Badge>
-                </div>
                 <h2 className="empty-sidebar__title">
                   Build your fitting room as you go
                 </h2>
@@ -1601,6 +1735,26 @@ function App() {
                   Allow
                 </Button>
               )}
+              {error instanceof NeedsCredit && (
+                <a
+                  className="alert-link"
+                  href={error.href}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Add credit
+                </a>
+              )}
+              {/in Settings/.test(error.message) && !settings && (
+                <Button
+                  onClick={() => {
+                    setError(undefined);
+                    setSettings(true);
+                  }}
+                >
+                  Open Settings
+                </Button>
+              )}
               <Button aria-label="Dismiss" onClick={() => setError(undefined)}>
                 <X />
               </Button>
@@ -1609,6 +1763,7 @@ function App() {
         </div>
 
         {/* Sticky Bottom Prompt Composer */}
+        {!onboarding && (
         <footer className="sidebar-footer">
           <div
             className="composer-box"
@@ -1696,6 +1851,7 @@ function App() {
             </button>
           </div>
         </footer>
+        )}
       </main>
 
       {celebration > 0 && (

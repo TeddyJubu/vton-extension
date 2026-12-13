@@ -1,0 +1,383 @@
+.onboarding {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: 14px;
+  padding: 6px 2px 4px;
+}
+
+.onboarding p {
+  max-width: 46ch;
+  margin: 0;
+  line-height: 1.5;
+}
+
+.onboarding header {
+  display: grid;
+  gap: 6px;
+}
+
+.onboarding h2 {
+  font-size: 21px;
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+}
+
+.onboarding h2:focus {
+  outline: none;
+}
+
+.onboarding header p {
+  font-size: 13px;
+}
+
+.onboarding .text-button {
+  min-height: 32px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+
+.onboarding .text-button:hover:not(:disabled) {
+  color: var(--ink);
+}
+
+.onboarding__actions {
+  display: grid;
+  gap: 8px;
+}
+
+.onboarding__actions .primary,
+.onboarding__actions .secondary {
+  min-height: 44px;
+  font-size: 14px;
+}
+
+.onboarding__actions .secondary {
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+/* Connect */
+.connect-field {
+  display: grid;
+  gap: 7px;
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.connect-field[data-status="connected"] {
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  padding-block: 9px;
+}
+
+.connect-field__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 10px;
+}
+
+.connect-field[data-status="connected"] .connect-field__head {
+  justify-content: flex-start;
+}
+
+.connect-field label,
+.connect-field strong {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.connect-field a {
+  display: inline-flex;
+  min-height: 24px;
+  align-items: center;
+  gap: 4px;
+  color: var(--blue);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.connect-field svg,
+.connect__privacy svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+.connect-field input {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 11px;
+  background: var(--surface-soft);
+  color: var(--ink);
+  font: inherit;
+}
+
+.connect-field input:focus {
+  border-color: var(--blue);
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.connect-field[data-status="error"] input {
+  border-color: var(--error);
+}
+
+.connect-field .connect-field__status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.connect-field .connect-field__status:empty {
+  display: none;
+}
+
+.connect-field[data-status="error"] .connect-field__status {
+  color: var(--error);
+  font-weight: 550;
+}
+
+.connect-field__ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--success);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.connect__privacy {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+}
+
+.connect__privacy svg {
+  margin-top: 3px;
+}
+
+.spin {
+  animation: rotate 1s linear infinite;
+}
+
+/* Guide */
+.guide__progress {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+
+.guide__progress i {
+  height: 4px;
+  border-radius: 4px;
+  background: var(--line);
+}
+
+.guide__progress i[data-on] {
+  background: var(--blue);
+}
+
+.guide .guide__drop {
+  height: clamp(220px, 44dvh, 340px);
+}
+
+.sidebar-shell[data-over] .guide__drop {
+  border-color: var(--blue);
+  background-color: color-mix(in oklab, var(--blue) 10%, var(--surface));
+}
+
+.guide__saved {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.guide__saved button {
+  overflow: hidden;
+  aspect-ratio: 3 / 4;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+}
+
+.guide__saved img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.guide__option {
+  display: flex;
+  min-height: 68px;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px 9px 9px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+}
+
+.guide__option:hover,
+.guide__saved button:hover {
+  border-color: var(--blue);
+}
+
+.guide__option > img,
+.guide__icon {
+  width: 50px;
+  height: 50px;
+  flex: none;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  object-fit: cover;
+}
+
+.guide__icon {
+  display: grid;
+  place-items: center;
+}
+
+.guide__icon svg {
+  width: 19px;
+  height: 19px;
+}
+
+.guide__option strong,
+.guide__option small {
+  display: block;
+}
+
+.guide__option strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.guide__option small {
+  font-size: 12px;
+}
+
+.guide__help {
+  display: grid;
+  gap: 5px;
+  margin: -4px 0 0;
+  padding: 0 8px 0 28px;
+  list-style: decimal;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.guide__pair {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.guide__pair figure {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  margin: 0;
+}
+
+.guide__pair figure img {
+  width: 100%;
+  height: clamp(190px, 38dvh, 300px);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: white;
+  object-fit: contain;
+}
+
+.guide__pair .processing {
+  border-radius: 14px;
+}
+
+.guide__more {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--ink);
+  color: var(--page);
+  font-size: 12px;
+}
+
+.guide .guide__charge {
+  text-align: center;
+}
+
+.guide .guide__skip {
+  align-self: center;
+  margin-top: auto;
+}
+
+/* Show the whole person; the slider's default crops heads off. */
+.guide__result img,
+.compare-module__frame img {
+  background: var(--surface-muted);
+  object-fit: contain;
+}
+
+.guide__result {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.onboarding__actions a.secondary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 500;
+}
+
+.onboarding__actions a.secondary svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Errors sit above the step they're about. */
+.sidebar-body:has(> .onboarding) > .sidebar-alert {
+  position: static;
+  order: -1;
+  margin: 0 0 12px;
+}
+
+.sidebar-alert .alert-link {
+  flex: none;
+  padding: 7px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}

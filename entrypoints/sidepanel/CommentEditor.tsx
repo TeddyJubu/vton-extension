@@ -8,7 +8,7 @@ import { ThoughtLine } from "../../src/components/ui/thought-line";
 import { PromptBar } from "../../src/components/ui/prompt-bar";
 
 const disclosure =
-  "Enter sends your photo and thread context to Muse if set. Edits use fal.ai. Without Muse, every message requests an edit. Charges may apply.";
+  "Enter sends your photo and this thread to Meta. Edits also use fal.ai. Charges may apply.";
 const center = { x: 0.5, y: 0.5 };
 const moves: Record<string, [x: number, y: number] | undefined> = {
   ArrowUp: [0, -1],

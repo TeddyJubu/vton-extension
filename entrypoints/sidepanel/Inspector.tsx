@@ -25,7 +25,7 @@ import { HalftoneGlassSquircle } from "../../src/components/ui/image-generation-
 import { plural } from "../../src/format";
 import { InventorySlots, inventory } from "../../src/library";
 import { findPerson, type Person } from "../../src/person";
-import { identify, isolate, type Piece } from "../../src/render";
+import { closeUps, identify, isolate, type Piece } from "../../src/render";
 import type { Item } from "../../src/images";
 
 const inventoryMime = "application/x-vton-inventory-rows";
@@ -33,6 +33,8 @@ const stopped = "Stopped. Completed images are still available to save.";
 
 type Row = {
   piece: Piece;
+  /** Close-up from the original photo, shown until an image is generated. */
+  closeUp: string;
   src?: string;
   status: "waiting" | "working" | "ready" | "failed";
   saved: boolean;
@@ -106,10 +108,12 @@ export function Inspector({
     setSaveStatus("");
     try {
       const pieces = await identify(item.src, job.signal);
+      const photos = await closeUps(item.src, pieces).catch(() => []);
       if (job.signal.aborted || !alive.current) return;
       setRows(
-        pieces.map((piece) => ({
+        pieces.map((piece, index) => ({
           piece,
+          closeUp: photos[index] ?? item.src,
           status: "waiting",
           saved: false,
         })),
@@ -297,20 +301,19 @@ export function Inspector({
         }}
       >
         <div className="piece-image">
-          {row.src ? (
-            <img
-              src={row.src}
-              alt={`Isolated ${row.piece.name}`}
-              draggable={false}
-            />
-          ) : row.status === "working" ? (
+          <img
+            src={row.src ?? row.closeUp}
+            alt={
+              row.src
+                ? `Isolated ${row.piece.name}`
+                : `${row.piece.name} in your photo`
+            }
+            draggable={false}
+          />
+          {row.status === "working" && (
             <div className="piece-working" aria-label="Creating image">
               <LoaderCircle aria-hidden="true" />
             </div>
-          ) : (
-            <span className="piece-index" aria-hidden="true">
-              {String(index + 1).padStart(2, "0")}
-            </span>
           )}
           {row.saved && (
             <span className="piece-saved">
