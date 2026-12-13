@@ -2,6 +2,12 @@ import { del, entries, set, setMany } from "idb-keyval";
 
 export type Item = { id: string; src: string };
 export const internal = "application/x-atelier-item";
+
+export function dragWardrobeItem(data: DataTransfer, item: Item) {
+  data.effectAllowed = "copy";
+  data.setData(internal, item.id);
+}
+
 export function dropped(data: DataTransfer) {
   if (data.files.length) return data.files[0]!;
   const template = document.createElement("template");

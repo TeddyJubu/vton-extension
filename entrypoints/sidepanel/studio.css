@@ -271,7 +271,7 @@
   outline-offset: 3px;
 }
 
-.stage-frame[data-over="true"]::after {
+.stage-frame[data-over]::after {
   content: "Drop your photo here";
   position: absolute;
   z-index: 8;
@@ -284,6 +284,75 @@
   border-radius: 14px;
   font: 26px var(--display);
   pointer-events: none;
+}
+
+.stage-frame[data-over="item"]::after {
+  content: "Drop to add to outfit";
+  background: color-mix(in oklab, var(--surface) 72%, transparent);
+  backdrop-filter: none;
+}
+
+.stage-outfit {
+  position: absolute;
+  z-index: 3;
+  inset: auto 3px 3px auto;
+  max-height: calc(100% - 56px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 9px 9px 9px 7px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.stage-frame:has(.stage-br) .stage-outfit {
+  bottom: 48px;
+  max-height: calc(100% - 102px);
+}
+
+.stage-outfit__card {
+  position: relative;
+  flex: none;
+  width: clamp(44px, 15cqw, 58px);
+  aspect-ratio: 5 / 6;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--control);
+  cursor: pointer;
+}
+
+.stage-outfit__card img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 9px;
+  background: white;
+}
+
+.stage-outfit__card svg {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 20px;
+  height: 20px;
+  padding: 3px;
+  border-radius: 50%;
+  color: var(--surface);
+  background: var(--ink);
+  box-shadow: 0 0 0 1px var(--surface);
+}
+
+.stage-outfit__card:hover { border-color: var(--ink); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .stage-outfit__card { animation: outfit-in 180ms var(--settle); }
+}
+
+@keyframes outfit-in {
+  from { opacity: 0; transform: translateY(6px) scale(.94); }
 }
 
 .stage-empty {
@@ -669,6 +738,7 @@
 }
 
 .clothes-rail__clear {
+  min-height: 28px;
   border: 0;
   background: transparent;
   padding: 4px 2px;
@@ -747,6 +817,11 @@
 }
 
 .rail-tile:focus-visible { outline-offset: 3px; }
+
+.rail-tile[draggable="true"],
+.wardrobe-card__img-btn[draggable="true"] {
+  cursor: grab;
+}
 
 .rail-tile__check {
   position: absolute;
@@ -898,6 +973,12 @@
   background: rgb(23 20 16 / 36%);
   backdrop-filter: blur(4px);
   transition: opacity 180ms var(--press);
+}
+
+/* Keep the drag source mounted while exposing the actual photo underneath. */
+:is(.sheet-backdrop, .wardrobe-sheet)[data-dragging="true"] {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .sheet-grab {
@@ -1170,16 +1251,13 @@
 
 .stylist-sheet {
   z-index: 26;
-  max-height: min(84dvh, calc(100dvh - 86px));
+  max-height: min(90dvh, calc(100dvh - 24px));
   overflow: hidden;
-  gap: 12px;
-}
-
-.stylist-sheet:has(.stylist-active) {
-  height: 84dvh;
+  gap: 14px;
 }
 
 .stylist-sheet__head {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1189,62 +1267,52 @@
 .stylist-sheet__title {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
   font-size: 13px;
 }
 
-.stylist-back-btn,
-.stylist-icon-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: 99px;
-  border: 1px solid var(--line);
-  background: var(--surface-soft);
+.stylist-sheet__title h2 {
+  font-size: clamp(25px, 7.4vw, 29px);
+  text-wrap: balance;
+}
+
+.stylist-back-btn, .stylist-ask-btn, .stylist-sheet .sheet-close-btn {
+  flex: none;
+  min-width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 0;
+  background: transparent;
   color: var(--muted);
   display: grid;
   place-items: center;
   padding: 0;
-  cursor: pointer;
 }
 
-.stylist-back-btn:hover,
-.stylist-icon-btn:hover,
-.stylist-icon-btn[aria-pressed="true"] {
+.stylist-back-btn {
+  margin-inline: -6px -4px;
   color: var(--ink);
-  border-color: var(--line-strong);
 }
 
-.stylist-sync-pill {
-  font-size: 10.5px;
-  font-weight: 550;
-  padding: 2px 7px;
-  border-radius: 99px;
-  background: var(--blue-soft);
-  color: var(--ink);
+.stylist-sheet__head button svg {
+  width: 19px;
+  height: 19px;
 }
 
 .stylist-sheet__head-actions {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-}
-
-.stylist-esc-btn {
-  display: inline-flex;
-  align-items: center;
   gap: 4px;
-  height: 32px;
-  padding: 0 8px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: var(--surface-soft);
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 550;
-  cursor: pointer;
+  margin-inline-end: -6px;
 }
 
-.stylist-esc-btn:hover {
+.stylist-ask-btn {
+  padding-inline: 9px;
+  font-weight: 550;
+}
+
+.stylist-sheet__head button:hover, .stylist-ask-btn[aria-expanded="true"] {
+  background: var(--surface-soft);
   color: var(--ink);
 }
 
@@ -1263,64 +1331,43 @@
   align-content: start;
 }
 
-.stylist-home {
-  display: grid;
-  gap: 9px;
-}
-
-.stylist-home__copy {
-  margin: 0;
-  font-size: 13px;
-  color: var(--muted);
-}
-
 .stylist-chip-grid {
   display: grid;
-  gap: 4px;
+  border-radius: 14px;
+  background: var(--surface-soft);
+  padding-inline: 14px;
 }
 
 .stylist-intent-chip {
   display: flex;
   align-items: center;
-  gap: 11px;
-  min-height: 46px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  border: 1px solid transparent;
-  background: var(--surface-soft);
+  gap: 12px;
+  min-height: 50px;
+  padding-block: 10px;
   color: var(--ink);
-  font-size: 13px;
-  font-weight: 550;
-  cursor: pointer;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: start;
+}
+
+.stylist-intent-chip + .stylist-intent-chip {
+  border-top: 1px solid var(--line);
 }
 
 .stylist-intent-chip svg:last-child {
-  margin-left: auto;
+  margin-inline-start: auto;
   color: var(--muted);
 }
 
-.stylist-intent-chip:hover {
-  border-color: var(--line);
-  background: var(--paper);
+.stylist-intent-chip:hover svg {
+  color: var(--focus);
 }
 
 .stylist-active {
   display: grid;
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
   min-width: 0;
-}
-
-.stylist-query-pill {
-  max-width: none;
-  overflow-wrap: anywhere;
-  margin: 0;
-  padding: 6px 9px;
-  border-radius: 9px;
-  border-left: 2px solid var(--ink);
-  background: var(--surface-soft);
-  color: var(--muted);
-  font-size: 11.5px;
-  line-height: 1.35;
 }
 
 .stylist-code-peek {
@@ -1339,44 +1386,65 @@
 /* OpenUI Tool Frame */
 .genui-frame {
   display: grid;
-  gap: 12px;
+  gap: 16px;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.genui-frame__meta {
-  display: flex;
-  flex-wrap: wrap;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--line);
-  align-items: center;
-  gap: 6px;
-}
-
-.genui-frame__title {
-  font-size: 12px;
-  letter-spacing: .07em;
-  text-transform: uppercase;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.genui-frame__badge {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 1.5px 6px;
-  border-radius: 99px;
-  border: 1px solid var(--line);
-  background: var(--surface-soft);
-  color: var(--muted);
-}
-
-.genui-frame__sync {
-  margin-left: auto;
+.stylist-active .stylist-primary {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  color: var(--muted);
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--page);
+  font-size: 14px;
+  font-weight: 550;
+  white-space: normal;
+}
+
+.stylist-active .stylist-primary:enabled:hover {
+  background: color-mix(in oklab, var(--ink) 90%, var(--page));
+}
+
+.stylist-disclosure {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 42px;
+  padding: 6px 2px;
+  color: var(--ink);
+  cursor: pointer;
+  list-style: none;
+  font-size: 13px;
+  font-weight: 550;
+  text-align: start;
+}
+
+.stylist-disclosure::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex: none;
+  margin-inline: auto 5px;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+details[open] > .stylist-disclosure::after,
+.stylist-disclosure[aria-expanded="true"]::after {
+  transform: translateY(2px) rotate(225deg);
+}
+
+.stylist-disclosure:hover::after {
+  border-color: var(--ink);
 }
 
 .genui-frame__body {
@@ -1385,21 +1453,19 @@
 
 .genui-frame__body p { max-width: none; }
 
-.genui-frame__body :is(.fit-critique__apply,.outfit-compare__btn,.palette-tool__btn,
-  .recipe-apply-btn,.recipe-reset-btn,.lcs-action-btn,.spe-btn-primary,.spe-btn-save) {
+.genui-frame__body :is(.palette-tool__btn,.spe-btn-primary,.spe-btn-save) {
   min-height: 40px;
   border-radius: 11px;
   font-size: 13px;
   white-space: normal;
 }
 
-.genui-frame__body :is(.fit-critique__headline,.outfit-compare__heading,
-  .recipe-tool__title,.lcs-title,.spe-heading,.palette-tool__title) {
+.genui-frame__body :is(.spe-heading,.palette-tool__title) {
   font-size: 15px;
   letter-spacing: -.02em;
 }
 
-.genui-frame__body button:focus-visible {
+.stylist-active :is(button, summary):focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
@@ -1412,14 +1478,14 @@
 }
 
 .stylist-mini-chip {
-  min-height: 32px;
+  min-height: 36px;
   text-align: start;
   padding: 0 9px;
   border-radius: 99px;
   border: 1px solid var(--line);
   background: var(--surface-soft);
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 550;
   cursor: pointer;
 }
@@ -1503,6 +1569,10 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .stylist-disclosure::after {
+    transition: transform 180ms var(--settle);
+  }
+
   .stage-empty__copy, .stage-art, .stage-comment-tray, .vton-alert,
   .staging-bar, .stylist-home, .stylist-active, .connect-field,
   .inspector-intro, .inspector-inventory, .inspector-progress,

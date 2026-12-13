@@ -4,7 +4,7 @@ export default defineBackground(() => {
   chrome.runtime.onInstalled.addListener(() => {
     chrome.contextMenus.create({
       id: "packet",
-      title: "Try this on",
+      title: "Add to wardrobe",
       contexts: ["image"],
     });
     chrome.contextMenus.create({
