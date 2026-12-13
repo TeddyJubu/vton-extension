@@ -136,7 +136,9 @@ function App() {
   const [stylistInitialPrompt, setStylistInitialPrompt] = useState<
     string | undefined
   >(undefined);
-  const [inspected, setInspected] = useState<Item | undefined>(undefined);
+  const [inspected, setInspected] = useState<
+    { item: Item; autoExtract?: boolean } | undefined
+  >(undefined);
 
   // Point-and-edit comments (contextual after try-on)
   const [commentPhoto, setCommentPhoto] = useState<
@@ -833,7 +835,7 @@ function App() {
           <img src={logo} alt="VTON" className="vton-brand__logo" />
           {!connecting && (
             <div className="vton-topbar__actions">
-              <ImagePicker />
+              <ImagePicker onPickImage={(url) => void importPhoto(url, false)} />
               <button
                 type="button"
                 className={`stylist-trigger ${stylistOpen ? "active" : ""}`}
@@ -994,8 +996,15 @@ function App() {
               hasModel={Boolean(model)}
               onToggleItem={toggleItem}
               onInspectItem={(item) => {
-                if (!busy) setInspected(item);
+                if (!busy) setInspected({ item });
               }}
+              onExtractItem={(item) => {
+                if (!busy) setInspected({ item, autoExtract: true });
+              }}
+              onUseAsModel={(item) => {
+                if (!busy) void importPhoto(item.src, true);
+              }}
+              onRemoveItem={(item) => void removeItem(item)}
               onAddClick={() => itemInput.current?.click()}
               onOpenDrawer={() => setDrawerOpen(true)}
               onDropItem={(input) => void importPhoto(input, false)}
@@ -1101,7 +1110,7 @@ function App() {
         onToggleItem={toggleItem}
         onInspectItem={(item) => {
           setDrawerOpen(false);
-          setInspected(item);
+          setInspected({ item });
         }}
         onRemoveItem={(item) => void removeItem(item)}
         onAddFile={() => itemInput.current?.click()}
@@ -1126,8 +1135,9 @@ function App() {
       {inspected && (
         <Suspense>
           <Inspector
-            key={inspected.id}
-            item={inspected}
+            key={`${inspected.item.id}-${inspected.autoExtract ? "extract" : "preview"}`}
+            item={inspected.item}
+            autoExtract={inspected.autoExtract}
             onClose={() => setInspected(undefined)}
             onSettings={() => {
               setInspected(undefined);
@@ -1135,7 +1145,7 @@ function App() {
             }}
             onUseAsModel={() => {
               revision.current++;
-              replaceModel(inspected.src);
+              replaceModel(inspected.item.src);
               setInspected(undefined);
               toast.success("Photo updated from clothes");
             }}
