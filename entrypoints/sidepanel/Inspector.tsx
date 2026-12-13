@@ -42,6 +42,7 @@ type Row = {
 
 type InspectorProps = {
   item: Item;
+  autoExtract?: boolean;
   onClose: () => void;
   onSave: (sources: string[]) => Promise<void>;
   onSettings: () => void;
@@ -50,6 +51,7 @@ type InspectorProps = {
 
 export function Inspector({
   item,
+  autoExtract,
   onClose,
   onSave,
   onSettings,
@@ -73,6 +75,7 @@ export function Inspector({
   const operation = useRef<AbortController | undefined>(undefined);
   const saveLock = useRef(false);
   const alive = useRef(true);
+  const autoStarted = useRef(false);
   const response = useMemo(
     () => `root = PieceList([${rows.map((_, index) => index).join(", ")}])`,
     [rows],
@@ -94,6 +97,13 @@ export function Inspector({
     });
     return () => check.abort();
   }, [item.src]);
+
+  useEffect(() => {
+    if (autoExtract && !autoStarted.current) {
+      autoStarted.current = true;
+      void identifyPieces();
+    }
+  }, [autoExtract]);
 
   function close() {
     operation.current?.abort();

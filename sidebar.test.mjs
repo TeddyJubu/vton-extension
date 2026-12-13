@@ -109,6 +109,86 @@ test("image picker outlines hovered images and cleans up on Escape and repeated 
   assert.equal(network.length, 0);
 });
 
+test("image picker requests host access on a webpage and clicks to pick an image", async (t) => {
+  const { page, errors, network } = await openSidebar(t, 380, 820, bothKeys);
+  const dressSrc = await syntheticGarment(page, "#0d9488");
+  await page.getByRole("button", { name: "Wear item 1" }).waitFor();
+
+  // Simulate a regular webpage tab where activeTab is absent until optional permission is granted.
+  await page.evaluate(() => {
+    let granted = false;
+    chrome.tabs.query = async () => [
+      { id: 4242, url: granted ? "https://shop.example/dress" : undefined },
+    ];
+    chrome.permissions.contains = async () => granted;
+    chrome.permissions.request = async ({ origins }) => {
+      if (origins.includes("https://*/*")) {
+        granted = true;
+        return true;
+      }
+      return false;
+    };
+    chrome.scripting.executeScript = async () => {
+      if (!granted) throw new Error("Cannot access contents of the page.");
+      return [];
+    };
+  });
+
+  const picker = page.getByRole("button", { name: "Pick an image from this page", exact: true });
+  await picker.click();
+  await page.getByText(/Click an image on the page to add it/).waitFor();
+  assert.equal(await picker.getAttribute("aria-pressed"), "true");
+
+  // Verify setPagePicker click capture stops navigation, removes overlay, and emits picked URL.
+  const rect = await page.evaluate(async (garmentUrl) => {
+    const link = document.createElement("a");
+    link.href = "#should-not-navigate";
+    let navigated = false;
+    link.addEventListener("click", (e) => {
+      e.preventDefault();
+      navigated = true;
+    });
+    const img = document.createElement("img");
+    img.src = garmentUrl;
+    img.style.cssText = "position:fixed;top:40px;left:40px;width:80px;height:100px;z-index:99999";
+    link.append(img);
+    document.body.append(link);
+    await img.decode();
+    let sent;
+    const origSend = chrome.runtime.sendMessage.bind(chrome.runtime);
+    chrome.runtime.sendMessage = async (msg) => {
+      sent = msg;
+      return origSend(msg).catch(() => {});
+    };
+    window.__pickerLink = {
+      check: () => ({ navigated, sent }),
+      cleanup: () => {
+        link.remove();
+        chrome.runtime.sendMessage = origSend;
+      },
+    };
+    const r = img.getBoundingClientRect();
+    return { x: r.x, y: r.y, width: r.width, height: r.height };
+  }, dressSrc);
+
+  await page.evaluate(setPagePicker, true);
+  await page.mouse.move(rect.x + 20, rect.y + 20);
+  await page.locator("[data-atelier-picker] div").first().waitFor({ state: "visible" });
+  await page.mouse.click(rect.x + 20, rect.y + 20);
+  assert.equal(await page.locator("[data-atelier-picker]").count(), 0);
+  const result = await page.evaluate(() => {
+    const res = window.__pickerLink.check();
+    window.__pickerLink.cleanup();
+    return res;
+  });
+  assert.equal(result.navigated, false, "Picker click must block underlying link navigation");
+  assert.equal(result.sent?.type, "atelier-picker-picked");
+  assert.equal(result.sent?.url, dressSrc);
+
+  assert.deepEqual(errors, []);
+  assert.equal(network.length, 0);
+});
+
 async function drawnPerson(page, height = 600, shirt = "#b33a3a") {
   return page.evaluate(
     ({ height, shirt }) => {
@@ -338,6 +418,98 @@ test("the full clothes row stays usable at the nine-item limit", async (t) => {
   assert.equal(await cards.count(), 9);
   await cards.last().click();
   assert.equal(await tile(10).getAttribute("aria-pressed"), "false");
+  await noOverflow(page);
+  assert.equal(network.length, 0);
+  assert.deepEqual(errors, []);
+});
+
+test("clothes rail signals right overflow and slides by arrow, wheel, drag, and scrubber", async (t) => {
+  const { page, network, errors } = await openSidebar(t, 380, 820, bothKeys);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const tile = (n) => page.getByRole("button", { name: `Wear item ${n}`, exact: true });
+  const next = page.getByRole("button", { name: "Scroll clothes right", exact: true });
+  const prev = page.getByRole("button", { name: "Scroll clothes left", exact: true });
+  const viewport = page.locator(".clothes-rail__viewport");
+  const track = page.locator(".clothes-rail__track");
+  const scrubber = page.locator(".clothes-rail__scrubber");
+
+  await tile(1).waitFor();
+  assert.equal(await next.count(), 0);
+  assert.equal(await prev.count(), 0);
+  assert.equal(await scrubber.count(), 0);
+
+  for (let i = 2; i <= 7; i++) {
+    const garment = await syntheticGarment(page, `hsl(${i * 42} 46% 44%)`);
+    await page.getByLabel("Item file").setInputFiles(asFile(garment));
+    await tile(i).waitFor();
+  }
+
+  // Overflow cues immediately tell the user more images sit on the right.
+  await next.waitFor();
+  assert.equal(await viewport.getAttribute("data-more-right"), "true");
+  assert.equal(await viewport.getAttribute("data-more-left"), null);
+  assert.equal(await prev.count(), 0);
+  await scrubber.waitFor();
+
+  // Slide right with the chevron button and reach the end.
+  await next.click();
+  await prev.waitFor();
+  const afterNext = await track.evaluate((el) => el.scrollLeft);
+  assert.ok(afterNext > 0, "Clicking right chevron should scroll track right");
+  assert.equal(await viewport.getAttribute("data-more-left"), "true");
+
+  await next.click();
+  await next.waitFor({ state: "detached" });
+  assert.equal(await viewport.getAttribute("data-more-right"), null);
+
+  // Slide back to the start via the interactive scrubber.
+  const scrubBox = await scrubber.boundingBox();
+  await page.mouse.click(scrubBox.x + 2, scrubBox.y + scrubBox.height / 2);
+  await next.waitFor();
+  assert.equal(await track.evaluate((el) => Math.round(el.scrollLeft)), 0);
+
+  // Mouse wheel vertical scroll over the rail slides horizontally.
+  const trackBox = await track.boundingBox();
+  await page.mouse.move(trackBox.x + trackBox.width / 2, trackBox.y + trackBox.height / 2);
+  await page.mouse.wheel(0, 160);
+  await prev.waitFor();
+  const afterWheel = await track.evaluate((el) => el.scrollLeft);
+  assert.ok(afterWheel > 0, "Vertical wheel over rail should slide horizontally");
+
+  // Pointer drag on the rail slides smoothly without accidentally selecting a tile.
+  await page.mouse.move(trackBox.x + trackBox.width * 0.7, trackBox.y + trackBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(trackBox.x + trackBox.width * 0.25, trackBox.y + trackBox.height / 2, { steps: 8 });
+  await page.mouse.up();
+  const afterDrag = await track.evaluate((el) => el.scrollLeft);
+  assert.ok(afterDrag > afterWheel, "Pointer drag left should slide further right");
+  assert.equal(await page.locator(".rail-tile[data-pressed]").count(), 0);
+
+  // Ellipsis button opens a compact options menu without launching the full preview modal.
+  await page.mouse.click(scrubBox.x + 2, scrubBox.y + scrubBox.height / 2);
+  await page.getByRole("button", { name: "Options for item 1", exact: true }).click();
+  const menu = page.getByRole("menu");
+  await menu.waitFor();
+  assert.equal(await page.locator(".inspector-dialog").count(), 0);
+  await menu.getByRole("menuitem", { name: "Select for try-on", exact: true }).click();
+  await menu.waitFor({ state: "detached" });
+  assert.equal(await tile(1).getAttribute("aria-pressed"), "true");
+  assert.equal(await page.locator(".inspector-dialog").count(), 0);
+
+  // Preview full image inside the menu opens the Inspector modal on demand.
+  await page.getByRole("button", { name: "Options for item 1", exact: true }).click();
+  await menu.getByRole("menuitem", { name: "Preview full image", exact: true }).click();
+  await page.locator(".inspector-dialog").waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator(".inspector-dialog").waitFor({ state: "detached" });
+
+  // Inline cross button removes a card directly without opening Wardrobe.
+  const removeFirst = page.getByRole("button", { name: "Remove item 1", exact: true });
+  assert.equal(await removeFirst.getAttribute("data-agent-hidden"), "");
+  await removeFirst.click();
+  await tile(7).waitFor({ state: "detached" });
+  assert.equal(await page.locator(".rail-tile[data-pressed]").count(), 0);
+
   await noOverflow(page);
   assert.equal(network.length, 0);
   assert.deepEqual(errors, []);
