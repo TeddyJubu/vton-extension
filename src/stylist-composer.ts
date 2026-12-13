@@ -13,6 +13,15 @@ export interface StylistChip {
   tool: StylistToolKind;
 }
 
+export const toolTitles = {
+  FitCritique: "Fit feedback",
+  StylingRecipe: "Remix this look",
+  OutfitCompare: "Compare clothes",
+  LookCompareStrip: "Compare try-ons",
+  SheetPieceExtractor: "Extract outfit pieces",
+  PalettePreview: "Studio palette",
+} satisfies Record<StylistToolKind, string>;
+
 export interface StylistTurnResult {
   tool: StylistToolKind;
   openui: string;
@@ -56,20 +65,20 @@ export function buildStylistChips(live: StylistLiveContext): StylistChip[] {
 
   if (live.result) {
     chips.push({
-      label: "Critique fit & vibe",
+      label: toolTitles.FitCritique,
       prompt: "Critique the fit, drape, and occasion vibe of this look",
       tool: "FitCritique",
     });
     chips.push({
-      label: "Remix this look",
-      prompt: "Build an interactive styling remix recipe for this look",
+      label: toolTitles.StylingRecipe,
+      prompt: "Remix this look",
       tool: "StylingRecipe",
     });
   }
 
   if (live.items.length >= 2) {
     chips.push({
-      label: "Compare my clothes",
+      label: toolTitles.OutfitCompare,
       prompt: "Compare my saved clothes and pick the best one",
       tool: "OutfitCompare",
     });
@@ -77,7 +86,7 @@ export function buildStylistChips(live: StylistLiveContext): StylistChip[] {
 
   if (live.generations.length >= 2) {
     chips.push({
-      label: `Compare ${live.generations.length} tries`,
+      label: `Compare ${live.generations.length} try-ons`,
       prompt: "Compare my recent try-on looks side by side",
       tool: "LookCompareStrip",
     });
@@ -131,7 +140,7 @@ function extractOccasion(prompt: string): string {
     return "evening dinner";
   if (/office|work|interview|meeting/i.test(prompt)) return "smart office";
   if (/beach|vacation|summer|brunch/i.test(prompt)) return "summer brunch";
-  return "everyday editorial";
+  return "everyday wear";
 }
 
 function classifyTool(
@@ -152,7 +161,7 @@ function classifyTool(
 
   // 2. Session look history comparison
   if (
-    /\b(recent\s*(tries|looks|edits)|last\s*\d*\s*(tries|looks|renders)|history|versions|compare\s+my\s+(last|recent|previous))\b/i.test(
+    /\b(recent\s*(tries|looks|edits)|last\s*\d*\s*(tries|looks|renders)|history|versions|compare\s+my\s+(last|recent|previous)|compare\s+(?:\d+\s+)?try-?ons)\b/i.test(
       lower,
     )
   ) {
@@ -206,68 +215,52 @@ function classifyTool(
 export function composeStylistTool(
   prompt: string,
   live: StylistLiveContext,
+  shortcut?: StylistToolKind,
 ): StylistTurnResult {
   const cleanPrompt = prompt.trim() || "Critique my current look";
-  const tool = classifyTool(cleanPrompt, live);
+  const tool = shortcut ?? classifyTool(cleanPrompt, live);
   const occasion = extractOccasion(cleanPrompt);
 
   switch (tool) {
     case "FitCritique": {
       const hasLook = Boolean(live.result || live.model);
-      const metrics = [
-        { label: "Fit drape", value: hasLook ? "94%" : "Ready", tone: "good" },
-        {
-          label: "Occasion",
-          value: occasion.length > 12 ? "Strong" : occasion,
-          tone: "good",
-        },
-        {
-          label: "Color harmony",
-          value: live.outfitAccent ? "Balanced" : "Warm",
-          tone: "neutral",
-        },
-      ];
       const remixOptions = [
         {
           id: "heels",
           label: "Gold strappy heels",
           instruction: "Add warm metallic gold strappy heeled sandals",
-          selected: true,
         },
         {
           id: "wrap",
           label: "Ivory linen wrap",
           instruction: "Drape a lightweight ivory linen shawl over the shoulders",
-          selected: false,
         },
         {
           id: "hem",
-          label: "Midi → Knee hem",
+          label: "Knee-length hem",
           instruction: "Tailor the hemline cleanly to just above the knee",
-          selected: false,
         },
         {
           id: "jewelry",
           label: "Minimal gold hoops",
           instruction: "Add subtle sculpted gold hoop earrings and a slim bracelet",
-          selected: false,
         },
       ];
       const summary = hasLook
-        ? `Strong silhouette for ${occasion}. Pick one or more subtle tweaks below to stage a tailored remix.`
-        : `Add your photo and run a try-on first, or preview styling tweaks tailored for ${occasion}.`;
+        ? "Check where the hem falls and whether the fabric pulls at the waist."
+        : "Add a photo or try on an outfit to get feedback.";
 
       const openui = [
         `root = StylistToolFrame(${formatArgs([
-          q("Fit & Occasion Critique"),
+          q(toolTitles.FitCritique),
           "tool",
           q("OpenUI"),
           serializeVal(["Remix this look", "Compare my clothes"]),
         ])})`,
         `tool = FitCritique(${formatArgs([
-          q(`Fit read · ${occasion}`),
+          q("What to look for"),
           q(summary),
-          serializeVal(metrics),
+          "[]",
           serializeVal(remixOptions),
           q(occasion),
           String(Boolean(live.hasKeys.muse && (live.result || live.model))),
@@ -279,34 +272,24 @@ export function composeStylistTool(
 
     case "OutfitCompare": {
       const count = Math.min(live.items.length, 4);
-      const options = Array.from({ length: count }, (_, idx) => ({
-        itemIndex: idx,
-        title: idx === 0 ? "Saved look 1" : `Saved look ${idx + 1}`,
-        score: Math.max(74, 94 - idx * 6),
-        verdict:
-          idx === 0
-            ? `Cleanest silhouette and easiest to style for ${occasion}.`
-            : `Strong alternate option with distinct structure for ${occasion}.`,
-        bestFor: idx === 0 ? occasion : "versatile layering",
-      }));
       const recommendation =
         count >= 2
-          ? `Ranking ${count} saved pieces for ${occasion}. Pick a winner to stage in your rail or try on immediately.`
-          : "Save at least 2 clothing photos (or right-click dresses on any store) to compare them side by side.";
+          ? "Choose a piece to try on."
+          : "Save at least two pieces to compare them.";
 
       const openui = [
         `root = StylistToolFrame(${formatArgs([
-          q("Outfit Comparison"),
+          q(toolTitles.OutfitCompare),
           "tool",
           q("OpenUI"),
-          serializeVal(["Extract outfit pieces", "Critique fit & vibe"]),
+          serializeVal(["Extract outfit pieces", "Fit feedback"]),
         ])})`,
         `tool = OutfitCompare(${formatArgs([
           q(`Best for ${occasion}`),
           q(occasion),
           q(recommendation),
           "0",
-          serializeVal(options),
+          "[]",
           String(Boolean(live.hasKeys.muse && count >= 2)),
         ])})`,
       ].join("\n");
@@ -321,11 +304,13 @@ export function composeStylistTool(
           label: "Mood",
           kind: "choice",
           options: ["Editorial", "Evening", "Minimal", "Relaxed"],
-          defaultValue: /evening|dinner|party|gala/i.test(cleanPrompt)
-            ? "Evening"
-            : /casual|relaxed|day/i.test(cleanPrompt)
-              ? "Relaxed"
-              : "Editorial",
+          defaultValue: shortcut
+            ? undefined
+            : /evening|dinner|party|gala/i.test(cleanPrompt)
+              ? "Evening"
+              : /casual|relaxed|day/i.test(cleanPrompt)
+                ? "Relaxed"
+                : undefined,
           instructionTemplate: "Shift the overall styling mood toward {value}",
         },
         {
@@ -333,25 +318,19 @@ export function composeStylistTool(
           label: "Hemline",
           kind: "choice",
           options: ["Keep length", "Midi", "Knee", "Mini"],
-          defaultValue: /short|mini/i.test(cleanPrompt)
-            ? "Mini"
-            : /knee/i.test(cleanPrompt)
-              ? "Knee"
-              : "Keep length",
+          defaultValue: "Keep length",
           instructionTemplate: "Tailor garment hemline to {value}",
         },
         {
           id: "gold",
           label: "Gold jewelry",
           kind: "toggle",
-          defaultValue: /gold|evening|jewelry/i.test(cleanPrompt),
           instructionTemplate: "Add delicate sculpted gold jewelry accents",
         },
         {
           id: "outerwear",
           label: "Cropped blazer",
           kind: "toggle",
-          defaultValue: /jacket|blazer|coat|layer/i.test(cleanPrompt),
           instructionTemplate:
             "Layer a tailored cropped structured blazer cleanly over the shoulders",
         },
@@ -359,31 +338,28 @@ export function composeStylistTool(
           id: "footwear",
           label: "Strappy heels",
           kind: "toggle",
-          defaultValue: /heels|sandals|evening/i.test(cleanPrompt),
           instructionTemplate: "Pair with sleek minimalist strappy heels",
         },
       ];
 
       const openui = [
         `root = StylistToolFrame(${formatArgs([
-          q("Styling Recipe"),
+          q(toolTitles.StylingRecipe),
           "tool",
           q("OpenUI"),
-          serializeVal(["Critique fit & vibe", "Compare recent tries"]),
+          serializeVal(["Fit feedback", "Compare try-ons"]),
         ])})`,
         `tool = StylingRecipe(${formatArgs([
-          q("Tune your remix"),
+          q("Remix"),
           q(cleanPrompt),
           serializeVal(controls),
-          q("Adjust toggles before spending a single render"),
-          q(cleanPrompt),
         ])})`,
       ].join("\n");
 
       return {
         tool,
         openui,
-        summary: "Adjust the toggles and confirm when ready to render.",
+        summary: "Choose a mood or add a styling note.",
       };
     }
 
@@ -400,7 +376,7 @@ export function composeStylistTool(
 
       const openui = [
         `root = StylistToolFrame(${formatArgs([
-          q("Extract Outfit Pieces"),
+          q(toolTitles.SheetPieceExtractor),
           "tool",
           q("OpenUI"),
           serializeVal(["Compare my clothes", "Remix this look"]),
@@ -422,15 +398,15 @@ export function composeStylistTool(
     case "LookCompareStrip": {
       const note =
         live.generations.length >= 2
-          ? `Pick any 2 of your ${live.generations.length} session looks to compare with the split curtain.`
-          : "Render at least 2 looks in this session to compare them side by side.";
+          ? "Drag the divider to compare."
+          : "Try on two looks to compare them here.";
 
       const openui = [
         `root = StylistToolFrame(${formatArgs([
-          q("Session Look Compare"),
+          q(toolTitles.LookCompareStrip),
           "tool",
           q("OpenUI"),
-          serializeVal(["Critique fit & vibe", "Remix this look"]),
+          serializeVal(["Fit feedback", "Remix this look"]),
         ])})`,
         `tool = LookCompareStrip(${formatArgs([
           q("Recent try-on looks"),
@@ -451,10 +427,10 @@ export function composeStylistTool(
 
       const openui = [
         `root = StylistToolFrame(${formatArgs([
-          q("Studio Palette Preview"),
+          q(toolTitles.PalettePreview),
           "tool",
           q("OpenUI"),
-          serializeVal(["Critique fit & vibe", "Compare my clothes"]),
+          serializeVal(["Fit feedback", "Compare my clothes"]),
         ])})`,
         `tool = PalettePreview(${formatArgs([
           q(detected.mode),
@@ -479,15 +455,10 @@ export function composeStylistTool(
 const OPENUI_SYSTEM_PROMPT = `You emit ONLY valid OpenUI Lang 1.0 (no markdown fences, no prose) for a narrow 360px Virtual Try-On Chrome Side Panel Stylist Sheet.
 Root MUST be:
 root = StylistToolFrame(toolTitle, tool, badge, followUpChips)
-where \`tool\` is EXACTLY ONE of:
-- FitCritique(headline, summary, metrics, remixOptions, occasion, autoAnalyze)
-- OutfitCompare(heading, occasion, recommendation, winnerIndex, options, autoAnalyze)
-- StylingRecipe(title, baseIntent, controls, subtitle, initialPrompt)
-- SheetPieceExtractor(heading, itemIndex, focusHint)
-- LookCompareStrip(heading, note, highlightLatest)
-- PalettePreview(mode, accent, customHex, label, matchOutfit, note)
-
-Keep copy crisp (1-2 short sentences), mobile-sized, and domain-accurate.`;
+tool = StylingRecipe(title, baseIntent, controls, subtitle, initialPrompt)
+Use one choice with up to four short options first, followed by at most four optional refinements.
+Each control has id, label, kind ("choice" or "toggle"), options for choices, and instructionTemplate (use {value} for a choice).
+Only set defaultValue on the first choice when the user explicitly requested that option.`;
 
 /**
  * Optionally asks Muse Ember 1.1 to synthesize tailored OpenUI Lang copy/props,
@@ -555,7 +526,12 @@ export async function composeStylistWithMuse(
     const fatalErrors = (parsed.meta?.errors ?? []).filter(
       (err: { severity?: string }) => err.severity !== "warning",
     );
-    if (!parsed.root || fatalErrors.length > 0) return fallback;
+    const tool = parsed.root?.props.tool;
+    if (
+      fatalErrors.length > 0 || parsed.meta.incomplete ||
+      !tool || typeof tool !== "object" ||
+      !("typeName" in tool) || tool.typeName !== fallback.tool
+    ) return fallback;
 
     return {
       ...fallback,

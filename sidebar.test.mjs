@@ -310,6 +310,8 @@ test("all 6 ephemeral GenUI tools summon via Stylist sheet, respect confirm/reve
   await page.getByRole("button", { name: "Wear item 2" }).waitFor();
 
   let falCalls = 0;
+  let holdComparison;
+  let failFeedback = false;
   await page.route("https://api.meta.ai/**", (route) => {
     if (isKeyCheck(route.request())) return route.fallback();
     const body = route.request().postData() ?? "";
@@ -336,8 +338,30 @@ test("all 6 ephemeral GenUI tools summon via Stylist sheet, respect confirm/reve
         }),
       });
     }
-    if (body.includes("fashion") || body.includes("critique") || body.includes("rank")) {
-      return route.fulfill({ status: 500, body: "{}" });
+    if (body.includes("Critique this look")) {
+      if (failFeedback) return route.fulfill({ status: 500, body: "{}" });
+      return fulfillMuse(JSON.stringify({
+        summary: "The waist sits smoothly. A shorter hem would show off the shoes.",
+        metrics: [{ label: "Drape", value: "Soft folds" }],
+        remixOptions: [{ id: "hem", label: "Shorten hem", instruction: "Shorten the hem." }],
+      }))(route);
+    }
+    if (body.includes("Compare these 2 garments")) {
+      const reply = fulfillMuse(JSON.stringify({
+        winnerIndex: 1,
+        recommendation: "The lighter fabric works well for an outdoor ceremony.",
+        options: [
+          { itemIndex: 0, title: "Green dress", verdict: "Try a cropped jacket." },
+          { itemIndex: 1, title: "Slip dress", verdict: "Pair it with sandals." },
+        ],
+      }));
+      return Promise.resolve(holdComparison).then(() => reply(route));
+    }
+    if (body.includes("Build an evening styling recipe")) {
+      return fulfillMuse([
+        'root = StylistToolFrame("Remix", tool)',
+        'tool = StylingRecipe("Evening", "An evening look", [{"id":"mood","label":"Mood","kind":"choice","options":["Evening","Vintage"],"defaultValue":"Evening","instructionTemplate":"Style for {value}"},{"id":"heels","label":"Heels","kind":"toggle","defaultValue":true,"instructionTemplate":"Add heels"}])',
+      ].join("\n"))(route);
     }
     return route.fulfill({
       contentType: "application/json",
@@ -369,6 +393,36 @@ test("all 6 ephemeral GenUI tools summon via Stylist sheet, respect confirm/reve
   const cmdInput = page.getByLabel("Ask Stylist");
   await cmdInput.waitFor();
 
+  const sheet = page.locator(".stylist-sheet");
+  const back = sheet.getByRole("button", { name: "Back to Stylist tools" });
+  const ask = sheet.getByRole("button", { name: "Ask a question" });
+  await page.setViewportSize({ width: 320, height: 560 });
+  for (const [label, title] of [
+    ["Fit feedback", "Fit feedback"],
+    ["Remix this look", "Remix this look"],
+    ["Compare clothes", "Compare clothes"],
+    ["Compare 2 try-ons", "Compare try-ons"],
+  ]) {
+    const shortcut = sheet.getByRole("button", { name: label, exact: true });
+    await shortcut.click();
+    await sheet.getByRole("heading", { name: title, exact: true }).waitFor();
+    if (title === "Fit feedback") await sheet.getByText(/The waist sits smoothly/).waitFor();
+    if (title === "Compare clothes") await sheet.getByText(/The lighter fabric/).waitFor();
+    if (title === "Remix this look") await sheet.getByText("Mood", { exact: true }).waitFor();
+    if (title === "Compare try-ons") await sheet.getByRole("slider").waitFor();
+    assert.equal(await cmdInput.isVisible(), false);
+    assert.equal(await sheet.getByText("94%", { exact: true }).isVisible(), false);
+    assert.ok(await sheet.locator(".stylist-sheet__scroll").evaluate(
+      (node) => node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight + 1,
+    ), `${title} should fit without scrolling`);
+    await ask.click();
+    assert.ok(await cmdInput.evaluate((el) => el === document.activeElement));
+    await back.click();
+    assert.ok(await shortcut.evaluate((el) => el === document.activeElement));
+  }
+  assert.equal(falCalls, 2, "Browsing Stylist tools must not start a render");
+  await page.setViewportSize({ width: 380, height: 840 });
+
   // Security check: raw API key pasted into Stylist input is blocked and cleared
   await cmdInput.fill("LLM_1234567890_secretkey");
   await cmdInput.press("Enter");
@@ -378,16 +432,38 @@ test("all 6 ephemeral GenUI tools summon via Stylist sheet, respect confirm/reve
   // --- Tool 1: FitCritique ---
   await cmdInput.fill("Does this work for a garden wedding?");
   await cmdInput.press("Enter");
-  await page.getByText("Fit & Occasion Critique").waitFor();
+  await sheet.getByText(/The waist sits smoothly/).waitFor();
+  assert.equal(await sheet.getByText("Soft folds").isVisible(), false);
+  await sheet.getByRole("button", { name: "Fit details" }).click();
+  await sheet.getByText("Soft folds").waitFor();
+  failFeedback = true;
+  await sheet.getByRole("button", { name: "Refresh feedback" }).click();
+  await sheet.getByRole("alert").filter({ hasText: /analyze this photo/ }).waitFor();
+  assert.ok(await sheet.getByText(/The waist sits smoothly/).isVisible());
+  failFeedback = false;
+  await sheet.getByRole("button", { name: "Retry" }).click();
+  await sheet.getByRole("button", { name: "Refresh feedback" }).waitFor();
+  await sheet.getByRole("button", { name: "Adjustments" }).click();
   const remixApply = page.getByRole("button", { name: /Apply remix/i });
-  await remixApply.waitFor();
+  assert.ok(await remixApply.isDisabled());
+  await sheet.getByRole("button", { name: "Shorten hem" }).click();
+  assert.ok(await remixApply.isEnabled());
   assert.ok(await remixApply.getAttribute("data-agent-confirm"));
 
   // --- Tool 2: OutfitCompare + UI-SDK reversible Stage pick ---
+  let releaseComparison;
+  holdComparison = new Promise((resolve) => { releaseComparison = resolve; });
+  await ask.click();
   await cmdInput.fill("Compare my saved dresses for a wedding");
   await cmdInput.press("Enter");
-  await page.getByText("Outfit Comparison").waitFor();
-  await page.getByRole("button", { name: "Stage pick" }).click();
+  const tryPiece = sheet.getByRole("button", { name: /Try on selected piece/i });
+  assert.ok(await tryPiece.isDisabled());
+  await sheet.getByRole("button", { name: "Piece 1" }).click();
+  releaseComparison();
+  await sheet.getByText(/The lighter fabric/).waitFor();
+  assert.equal(await sheet.getByRole("button", { name: "Green dress" }).getAttribute("aria-pressed"), "true");
+  assert.ok(await tryPiece.getAttribute("data-agent-confirm"));
+  await sheet.getByRole("button", { name: "Select without rendering" }).click();
   await page.locator(".staging-bar").waitFor();
   assert.equal(await page.locator(".rail-tile[data-agent-staged=true]").count(), 1);
   await page.locator(".staging-bar").getByRole("button", { name: "Revert" }).click();
@@ -395,27 +471,44 @@ test("all 6 ephemeral GenUI tools summon via Stylist sheet, respect confirm/reve
   assert.equal(await page.locator(".rail-tile[data-pressed]").count(), 0);
 
   // --- Tool 3: StylingRecipe ---
+  await ask.click();
   await cmdInput.fill("Build an evening styling recipe");
   await cmdInput.press("Enter");
-  await page.getByText("Styling Recipe", { exact: true }).waitFor();
-  const recipeNote = page.getByLabel("Extra styling note");
+  await sheet.getByRole("button", { name: "Mood: Vintage" }).waitFor();
+  assert.equal(await sheet.getByRole("button", { name: "Mood: Evening" }).getAttribute("aria-pressed"), "true");
+  const recipeNote = sheet.getByRole("textbox", { name: "Extra styling note", exact: true });
+  assert.equal(await recipeNote.isVisible(), false);
+  await sheet.getByRole("button", { name: "Details and note" }).click();
   await recipeNote.fill("Add sleek gold clutch");
+  await sheet.getByRole("button", { name: "Details and note (1)" }).click();
   const recipeApply = page.getByRole("button", { name: /Apply remix/i });
   assert.ok(await recipeApply.getAttribute("data-agent-confirm"));
+  const remixRequest = page.waitForRequest("https://fal.run/**");
   await recipeApply.click();
+  const { prompt } = (await remixRequest).postDataJSON();
+  assert.match(prompt, /Style for Evening/);
+  assert.match(prompt, /Add sleek gold clutch/);
+  assert.doesNotMatch(prompt, /Add heels/);
   // Sheet closes after applying remix and generates look #3
   await page.getByRole("button", { name: /Compare 3 session looks/i }).waitFor();
   assert.equal(await page.locator(".staging-bar").count(), 0);
 
   // --- Tool 5: LookCompareStrip (summoned by contextual "3 looks" pill!) ---
   await page.getByRole("button", { name: /Compare 3 session looks/i }).click();
-  await page.getByText("Session Look Compare").waitFor();
+  await sheet.getByRole("heading", { name: "Compare try-ons" }).waitFor();
   await page.getByRole("button", { name: "Restore to stage" }).waitFor();
+  const divider = sheet.getByRole("slider");
+  await divider.press("End");
+  assert.equal(await divider.getAttribute("aria-valuenow"), "100");
+  await sheet.getByRole("button", { name: "Swap sides" }).click();
+  await sheet.getByRole("button", { name: "Change left try-on" }).click();
+  await sheet.getByRole("button", { name: /^Choose / }).click();
 
   // --- Tool 4: SheetPieceExtractor ---
+  await ask.click();
   await cmdInput.fill("Extract pieces from my dress photo");
   await cmdInput.press("Enter");
-  await page.getByText("Extract Outfit Pieces").waitFor();
+  await sheet.getByRole("heading", { name: "Extract outfit pieces" }).waitFor();
   await page.getByRole("button", { name: /Scan outfit pieces/i }).click();
   await page.getByRole("heading", { name: "Emerald slip dress" }).waitFor();
   await page.getByRole("button", { name: /Isolate selected/i }).click();
@@ -424,9 +517,10 @@ test("all 6 ephemeral GenUI tools summon via Stylist sheet, respect confirm/reve
   await page.getByRole("button", { name: "Wear item 3" }).waitFor();
 
   // --- Tool 6: PalettePreview + instant Revert ---
+  await ask.click();
   await cmdInput.fill("Paint this studio dark with #d96b43 terracotta");
   await cmdInput.press("Enter");
-  await page.getByText("Studio Palette Preview").waitFor();
+  await page.getByLabel("Live palette preview").waitFor();
   assert.equal(
     await page.evaluate(() => document.documentElement.dataset.theme),
     "dark",
@@ -445,7 +539,7 @@ test("all 6 ephemeral GenUI tools summon via Stylist sheet, respect confirm/reve
 
   // Escape dismisses the Stylist sheet back to calm studio
   await page.keyboard.press("Escape");
-  await cmdInput.waitFor({ state: "detached" });
+  await sheet.waitFor({ state: "detached" });
   assert.equal(await page.getByLabel("Ask Stylist").count(), 0);
 
   await noOverflow(page);

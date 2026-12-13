@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   ArrowUp,
   ChevronRight,
-  Code2,
   Columns2,
   GalleryHorizontal,
   LoaderCircle,
@@ -17,6 +16,7 @@ import {
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -33,11 +33,13 @@ import {
   buildStylistChips,
   composeStylistTool,
   composeStylistWithMuse,
+  toolTitles,
 } from "../../src/stylist-composer";
 import type {
   StylistActions,
   StylistLiveContext,
   StylistRuntime,
+  StylistToolKind,
 } from "../../src/stylist-types";
 import type { AccentPreset, StudioThemeConfig } from "../../src/theme";
 import { FitCritiqueTool } from "./tools/FitCritiqueTool";
@@ -74,62 +76,25 @@ export function StylistSheet({
   onClose: () => void;
 }) {
   const [draft, setDraft] = useState("");
-  const [activePrompt, setActivePrompt] = useState("");
-  const [rawOpenUI, setRawOpenUI] = useState("");
-  const [streamedOpenUI, setStreamedOpenUI] = useState("");
-  const [streaming, setStreaming] = useState(false);
+  const [turn, setTurn] = useState<{
+    prompt: string;
+    tool: StylistToolKind;
+    openui: string;
+  }>();
   const [enhancing, setEnhancing] = useState(false);
-  const [showCode, setShowCode] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [warning, setWarning] = useState("");
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
+  const origin = useRef<StylistToolKind | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const streamTimer = useRef<number | undefined>(undefined);
   const llmAbort = useRef<AbortController | null>(null);
   const liveRef = useRef(live);
   liveRef.current = live;
 
-  const stopStream = useCallback(() => {
-    if (streamTimer.current !== undefined) {
-      window.clearTimeout(streamTimer.current);
-      streamTimer.current = undefined;
-    }
-    setStreaming(false);
-  }, []);
-
-  const streamProgram = useCallback(
-    (program: string) => {
-      stopStream();
-      setRawOpenUI(program);
-      if (!program) {
-        setStreamedOpenUI("");
-        return;
-      }
-      const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const lines = program.split("\n");
-      if (reduced || lines.length <= 1) {
-        setStreamedOpenUI(program);
-        return;
-      }
-      setStreaming(true);
-      let cursor = 1;
-      const tick = () => {
-        setStreamedOpenUI(lines.slice(0, cursor).join("\n"));
-        if (cursor >= lines.length) {
-          streamTimer.current = undefined;
-          setStreaming(false);
-          return;
-        }
-        cursor++;
-        streamTimer.current = window.setTimeout(tick, 45);
-      };
-      tick();
-    },
-    [stopStream],
-  );
-
   const submitPrompt = useCallback(
-    (text: string) => {
+    (text: string, shortcut?: StylistToolKind) => {
       const clean = text.trim();
       if (!clean) return;
       if (containsKey(clean)) {
@@ -139,22 +104,22 @@ export function StylistSheet({
       }
       setWarning("");
       setDraft("");
-      setActivePrompt(clean);
+      setAsking(false);
       scrollRef.current?.scrollTo(0, 0);
       llmAbort.current?.abort();
+      setEnhancing(false);
 
-      // 1. Instant deterministic OpenUI tool stream (< 50ms)
+      // Local programs are complete. Mount the frame and tool in one layout pass.
       const currentLive = liveRef.current;
-      const immediate = composeStylistTool(clean, currentLive);
-      streamProgram(immediate.openui);
+      const immediate = composeStylistTool(clean, currentLive, shortcut);
+      setTurn({ prompt: clean, ...immediate });
 
-      // 2. If Meta key is connected and prompt is open-ended, refine via Muse Ember
+      // Shortcuts have a fixed layout. Fit and clothing tools analyze photos themselves.
       if (
+        !shortcut &&
         currentLive.hasKeys.muse &&
         clean.length > 24 &&
-        immediate.tool !== "PalettePreview" &&
-        immediate.tool !== "LookCompareStrip" &&
-        immediate.tool !== "SheetPieceExtractor"
+        immediate.tool === "StylingRecipe"
       ) {
         const job = new AbortController();
         llmAbort.current = job;
@@ -163,7 +128,7 @@ export function StylistSheet({
           .then((refined) => {
             if (job.signal.aborted) return;
             if (refined.usedLiveLlm && refined.openui !== immediate.openui) {
-              streamProgram(refined.openui);
+              setTurn({ prompt: clean, ...refined });
             }
           })
           .finally(() => {
@@ -174,7 +139,7 @@ export function StylistSheet({
           });
       }
     },
-    [streamProgram],
+    [],
   );
 
   // Trigger an initial prompt if the sheet was summoned for a specific tool (e.g. "3 looks" or Settings palette).
@@ -189,21 +154,33 @@ export function StylistSheet({
   // Cancel work immediately, even while the sheet is animating out.
   useEffect(() => {
     if (!open) {
-      stopStream();
       llmAbort.current?.abort();
       setEnhancing(false);
     }
-  }, [open, stopStream]);
+    return () => llmAbort.current?.abort();
+  }, [open]);
 
-  useEffect(
-    () => () => {
-      stopStream();
-      llmAbort.current?.abort();
-    },
-    [stopStream],
-  );
 
   const chips = useMemo(() => buildStylistChips(live), [live]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    if (turn) {
+      (asking ? inputRef.current : backRef.current)?.focus();
+    } else {
+      const trigger = scrollRef.current?.querySelector<HTMLButtonElement>(
+        `[data-tool="${origin.current}"]`,
+      );
+      (trigger ?? inputRef.current)?.focus();
+    }
+  }, [open, turn?.prompt, asking]);
+
+  function goBack() {
+    llmAbort.current?.abort();
+    setTurn(undefined);
+    setAsking(false);
+    setWarning("");
+  }
 
   const sheetActions = useMemo<StylistActions>(
     () => ({
@@ -218,20 +195,9 @@ export function StylistSheet({
     () => ({
       live,
       actions: sheetActions,
-      renderFrame: ({ toolTitle, badge, followUpChips, children }) => (
+      renderFrame: ({ followUpChips, children }) => (
         <div className="genui-frame">
-          <div className="genui-frame__meta">
-            <span className="genui-frame__title">{toolTitle}</span>
-            {badge && badge !== "OpenUI" && <span className="genui-frame__badge">{badge}</span>}
-            {enhancing && (
-              <span className="genui-frame__sync" role="status">
-                <LoaderCircle size={11} className="spin" aria-hidden="true" />
-                Refining
-              </span>
-            )}
-          </div>
-          <div className="genui-frame__body">{children}</div>
-          {followUpChips && followUpChips.length > 0 && (
+          {asking && followUpChips && followUpChips.length > 0 && (
             <div className="genui-frame__followups">
               {followUpChips.map((chip) => (
                 <button
@@ -245,6 +211,13 @@ export function StylistSheet({
               ))}
             </div>
           )}
+          <div
+            className="genui-frame__body"
+            onPointerDownCapture={() => llmAbort.current?.abort()}
+            onKeyDownCapture={() => llmAbort.current?.abort()}
+          >
+            {children}
+          </div>
         </div>
       ),
       renderFitCritique: (props) => (
@@ -274,7 +247,7 @@ export function StylistSheet({
         <PalettePreviewTool props={props} live={live} actions={sheetActions} />
       ),
     }),
-    [live, sheetActions, enhancing, submitPrompt],
+    [live, sheetActions, asking, submitPrompt],
   );
 
   const handleOpenUIAction = useCallback(
@@ -335,6 +308,30 @@ export function StylistSheet({
     submitPrompt(draft);
   }
 
+  const question = (
+    <form className="stylist-cmd" onSubmit={onSubmit}>
+      <input
+        ref={inputRef}
+        type="text"
+        value={draft}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          if (warning) setWarning("");
+        }}
+        aria-label="Ask Stylist"
+        placeholder="Ask about fit, styling or color…"
+      />
+      <button
+        type="submit"
+        className="stylist-cmd__send"
+        aria-label="Send to Stylist"
+        disabled={!draft.trim()}
+      >
+        <ArrowUp size={14} aria-hidden="true" />
+      </button>
+    </form>
+  );
+
   return (
     <Dialog
       open={open}
@@ -344,10 +341,9 @@ export function StylistSheet({
       onOpenChangeComplete={(next) => {
         if (next) return;
         // Do not replay a dismissed tool or its provider requests on reopen.
-        setStreamedOpenUI("");
-        setRawOpenUI("");
-        setActivePrompt("");
-        setShowCode(false);
+        setTurn(undefined);
+        origin.current = null;
+        setAsking(false);
         setWarning("");
       }}
     >
@@ -355,25 +351,18 @@ export function StylistSheet({
       <DialogContent
         inline
         className="stylist-sheet"
-        initialFocus={() => inputRef.current}
-        aria-label="Stylist tools"
+        initialFocus={() => backRef.current ?? inputRef.current}
+        aria-label={turn ? toolTitles[turn.tool] : "Stylist tools"}
       >
         <div className="sheet-grab" aria-hidden="true" />
         <div className="stylist-sheet__head">
           <div className="stylist-sheet__title">
-            {streamedOpenUI ? (
+            {turn ? (
               <button
+                ref={backRef}
                 type="button"
                 className="stylist-back-btn"
-                onClick={() => {
-                  stopStream();
-                  llmAbort.current?.abort();
-                  setStreamedOpenUI("");
-                  setRawOpenUI("");
-                  setActivePrompt("");
-                  setShowCode(false);
-                  inputRef.current?.focus();
-                }}
+                onClick={goBack}
                 aria-label="Back to Stylist tools"
               >
                 <ArrowLeft size={14} aria-hidden="true" />
@@ -381,52 +370,60 @@ export function StylistSheet({
             ) : (
               <StylistIcon size={16} />
             )}
-            <DialogTitle>Stylist</DialogTitle>
-            {live.recentChanges.length > 0 && !streamedOpenUI && (
-              <span className="stylist-sync-pill">Synced</span>
+            <DialogTitle>{turn ? toolTitles[turn.tool] : "Stylist"}</DialogTitle>
+            {enhancing && (
+              <span role="status" aria-label="Updating styling options">
+                <LoaderCircle size={14} className="spin" aria-hidden="true" />
+              </span>
             )}
           </div>
           <div className="stylist-sheet__head-actions">
-            {rawOpenUI && (
+            {turn && (
               <button
                 type="button"
-                className="stylist-icon-btn"
-                aria-label={showCode ? "Hide OpenUI code" : "Show OpenUI code"}
-                aria-pressed={showCode}
-                onClick={() => setShowCode((v) => !v)}
-                title="Inspect OpenUI Lang"
+                className="stylist-ask-btn"
+                aria-label={asking ? "Hide question" : "Ask a question"}
+                aria-expanded={asking}
+                onClick={() => {
+                  setWarning("");
+                  setAsking(!asking);
+                  scrollRef.current?.scrollTo(0, 0);
+                }}
               >
-                <Code2 size={14} aria-hidden="true" />
+                {asking ? "Hide" : "Ask"}
               </button>
             )}
             <button
               type="button"
-              className="stylist-esc-btn"
+              className="sheet-close-btn"
               onClick={onClose}
               aria-label="Close Stylist"
+              title="Close (Esc)"
             >
-              <X size={13} aria-hidden="true" />
-              <span>Esc</span>
+              <X aria-hidden="true" />
             </button>
           </div>
         </div>
 
         {stagingBar}
+        {asking && question}
+        {asking && warning && <p className="stylist-warning" role="alert">{warning}</p>}
         <div className="stylist-sheet__scroll" ref={scrollRef}>
-          {!streamedOpenUI ? (
+          {!turn ? (
             <div className="stylist-home">
-              <p className="stylist-home__copy">
-                Choose a tool or ask about your look.
-              </p>
               <div className="stylist-chip-grid">
                 {chips.map((chip) => {
                   const Icon = toolIcons[chip.tool];
                   return (
                   <button
                     key={chip.tool}
+                    data-tool={chip.tool}
                     type="button"
                     className="stylist-intent-chip"
-                    onClick={() => submitPrompt(chip.prompt)}
+                    onClick={() => {
+                      origin.current = chip.tool;
+                      submitPrompt(chip.prompt, chip.tool);
+                    }}
                   >
                     <Icon aria-hidden="true" />
                     <span>{chip.label}</span>
@@ -437,54 +434,34 @@ export function StylistSheet({
               </div>
             </div>
           ) : (
-            <div className="stylist-active" key={activePrompt}>
-              {showCode && activePrompt && (
-                <p className="stylist-query-pill">“{activePrompt}”</p>
-              )}
-              {showCode && (
-                <pre className="stylist-code-peek" aria-label="OpenUI Lang source">
-                  {rawOpenUI}
-                </pre>
-              )}
+            <div className="stylist-active" key={turn.prompt}>
               <StylistRuntimeContext.Provider value={runtime}>
                 <Renderer
                   library={stylistLibrary}
-                  response={streamedOpenUI}
-                  isStreaming={streaming}
+                  response={turn.openui}
+                  isStreaming={false}
                   onAction={handleOpenUIAction}
                 />
               </StylistRuntimeContext.Provider>
+              {asking && (
+                <details>
+                  <summary className="stylist-disclosure">OpenUI source</summary>
+                  <pre className="stylist-code-peek" aria-label="OpenUI Lang source">
+                    {turn.prompt}{"\n\n"}{turn.openui}
+                  </pre>
+                </details>
+              )}
             </div>
           )}
         </div>
 
-        {warning && (
+        {!turn && warning && (
           <p className="stylist-warning" role="alert">
             {warning}
           </p>
         )}
 
-        <form className="stylist-cmd" onSubmit={onSubmit}>
-          <input
-            ref={inputRef}
-            type="text"
-            value={draft}
-            onChange={(e) => {
-              setDraft(e.target.value);
-              if (warning) setWarning("");
-            }}
-            aria-label="Ask Stylist"
-            placeholder="Ask about fit, styling or color…"
-          />
-          <button
-            type="submit"
-            className="stylist-cmd__send"
-            aria-label="Send to Stylist"
-            disabled={!draft.trim()}
-          >
-            <ArrowUp size={14} aria-hidden="true" />
-          </button>
-        </form>
+        {!turn && question}
       </DialogContent>
     </Dialog>
   );
