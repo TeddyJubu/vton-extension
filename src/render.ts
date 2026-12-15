@@ -1,5 +1,8 @@
-import { z } from "zod/v4";
+import type { z } from "zod/v4";
 import { normalize } from "./images";
+import type { Piece, PlacementMode } from "./render-schemas";
+
+export type { Piece };
 
 export const falEndpoint =
   "https://fal.run/blackforestlabs/flux-3/klein/edit-image";
@@ -99,29 +102,6 @@ async function requireKeys() {
 
 export const removeKey = (provider: Provider) =>
   chrome.storage.local.remove(keyNames[provider]);
-
-const placementModes = ["Wear", "Carry", "Seat", "Place"] as const;
-type PlacementMode = (typeof placementModes)[number];
-
-const placementPlanSchema = z.object({
-  mode: z.enum(placementModes),
-  prompt: z.string().min(20).max(1500),
-});
-// [x_min, y_min, x_max, y_max] on Meta's 0-1000 grid, origin top left.
-const boxSchema = z
-  .array(z.number())
-  .length(4)
-  .transform((box) => box.map((n) => Math.min(1000, Math.max(0, n))))
-  .refine(([x0, y0, x1, y1]) => x1! > x0! && y1! > y0!);
-const pieceSchema = z.object({
-  name: z.string().trim().min(1).max(80),
-  detail: z.string().trim().min(1).max(400),
-  inferred: z.boolean(),
-  // A bad position only costs that piece its close-up, never the inventory.
-  box: boxSchema.optional().catch(undefined),
-});
-const inventorySchema = z.object({ items: z.array(pieceSchema) });
-export type Piece = z.infer<typeof pieceSchema>;
 
 const stylistSystem = `You are an editorial styling director for virtual try-on.
 Look at the two reference images: the first image is the person and scene, the second image is the item to apply.
@@ -228,6 +208,7 @@ async function decide(
   key: string,
   signal: AbortSignal,
 ): Promise<{ mode: PlacementMode; prompt: string }> {
+  const { placementPlanSchema } = await import("./render-schemas");
   const plan = placementPlanSchema.safeParse(
     await museJSON(
       [model, ...items],
@@ -327,6 +308,7 @@ export async function identify(
     museKey,
     signal,
   );
+  const { inventorySchema } = await import("./render-schemas");
   const inventory = inventorySchema.safeParse(result);
   if (!inventory.success)
     throw Error(
@@ -447,12 +429,8 @@ export async function editComment(
     museKey,
     signal,
   );
-  const parsed = z
-    .object({
-      prompt: z.string().trim().min(1).max(2000).nullish(),
-      reply: z.string().trim().min(1).max(1200).optional(),
-    })
-    .safeParse(plan);
+  const { commentPlanSchema } = await import("./render-schemas");
+  const parsed = commentPlanSchema.safeParse(plan);
   if (!parsed.success)
     throw Error(
       "Muse could not interpret the comment. No edit was sent to fal.ai.",

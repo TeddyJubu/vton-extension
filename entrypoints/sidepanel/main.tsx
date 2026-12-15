@@ -21,17 +21,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import {
-  hasUndoableAgentEntries,
-  peekObservedChanges,
-  stageStudioControls,
-  startStudioObserver,
-  studioAgent,
-  studioHistory,
-  subscribeStagedHandle,
-  undoAgentOnly,
-  type ActiveStagedHandle,
-} from "../../src/agent-bridge";
+import type { ActiveStagedHandle } from "../../src/agent-bridge";
 import { Button } from "../../src/components/ui/button";
 import { StylistIcon } from "../../src/components/ui/stylist-icon";
 import { Toaster, toast } from "../../src/components/ui/toaster";
@@ -73,19 +63,40 @@ import {
 } from "../../src/theme";
 import { ClothesRail } from "./ClothesRail";
 import { ImagePicker } from "./ImagePicker";
-import { ConnectKeys } from "./ConnectKeys";
 import { outfitColor } from "./folderColor";
-import { PaperConfetti } from "./PaperConfetti";
-import { SettingsSheet } from "./SettingsSheet";
 import { StageView } from "./StageView";
-import { StylistSheet } from "./StylistSheet";
-import { WardrobeDrawer } from "./WardrobeDrawer";
 import "./style.css";
 import "./studio.css";
 
 const Inspector = lazy(() =>
   import("./Inspector").then((m) => ({ default: m.Inspector })),
 );
+const ConnectKeys = lazy(() =>
+  import("./ConnectKeys").then((m) => ({ default: m.ConnectKeys })),
+);
+const StylistSheet = lazy(() =>
+  import("./StylistSheet").then((m) => ({ default: m.StylistSheet })),
+);
+const SettingsSheet = lazy(() =>
+  import("./SettingsSheet").then((m) => ({ default: m.SettingsSheet })),
+);
+const WardrobeDrawer = lazy(() =>
+  import("./WardrobeDrawer").then((m) => ({ default: m.WardrobeDrawer })),
+);
+const PaperConfetti = lazy(() =>
+  import("./PaperConfetti").then((m) => ({ default: m.PaperConfetti })),
+);
+
+// UI-SDK agent/history/observe stay out of the first-paint chunk; the module
+// (and its single module-scope agent) loads once, after first paint or on use.
+const loadBridge = () => import("../../src/agent-bridge");
+
+/** Mount a sheet only once it is first opened, then keep it mounted. */
+function useOpenedOnce(open: boolean) {
+  const [opened, setOpened] = useState(open);
+  if (open && !opened) setOpened(true);
+  return opened;
+}
 
 const SETUP_KEY = "atelier.setup";
 const MAX_GENERATIONS = 10;
@@ -157,6 +168,9 @@ function App() {
     null,
   );
   const [observedDeltas, setObservedDeltas] = useState<ObservedDelta[]>([]);
+  const stylistMounted = useOpenedOnce(stylistOpen);
+  const settingsMounted = useOpenedOnce(settingsOpen);
+  const drawerMounted = useOpenedOnce(drawerOpen);
 
   const controller = useRef<AbortController | null>(null);
   const modelInput = useRef<HTMLInputElement>(null);
@@ -223,15 +237,27 @@ function App() {
       })
       .catch(setError);
 
-    const stopObs = startStudioObserver(() => {
-      setObservedDeltas(peekObservedChanges());
-    });
-    const stopStaged = subscribeStagedHandle(setStagedHandle);
+    let cancelled = false;
+    let stopObs: (() => void) | undefined;
+    let stopStaged: (() => void) | undefined;
+    const idle = requestIdleCallback(
+      () =>
+        void loadBridge().then((bridge) => {
+          if (cancelled) return;
+          stopObs = bridge.startStudioObserver(() => {
+            setObservedDeltas(bridge.peekObservedChanges());
+          });
+          stopStaged = bridge.subscribeStagedHandle(setStagedHandle);
+        }),
+      { timeout: 1500 },
+    );
 
     return () => {
+      cancelled = true;
+      cancelIdleCallback(idle);
       controller.current?.abort();
-      stopObs();
-      stopStaged();
+      stopObs?.();
+      stopStaged?.();
     };
   }, [refreshKeys]);
 
@@ -286,7 +312,7 @@ function App() {
       setError(undefined);
       setThreads([]);
       setCommentThread(undefined);
-      studioHistory.clear();
+      void loadBridge().then((bridge) => bridge.studioHistory.clear());
       setGenerations([]);
       setResult("");
       setPreview(false);
@@ -396,6 +422,7 @@ function App() {
 
   const stageShowEditAfterRender = useCallback(
     async (stale: () => boolean) => {
+      const { stageStudioControls, studioAgent } = await loadBridge();
       const control = studioAgent
         .snapshot()
         .find((c) => c.label === "Show edit");
@@ -459,7 +486,7 @@ function App() {
           setGenerations((curr) => [...curr, nextGen].slice(-MAX_GENERATIONS));
         });
 
-        studioHistory.clear();
+        (await loadBridge()).studioHistory.clear();
         toast.success("Look ready");
         await stageShowEditAfterRender(stale);
       } catch (e) {
@@ -604,8 +631,9 @@ function App() {
 
   const handleUndo = useCallback(async () => {
     if (busy) return;
-    if (hasUndoableAgentEntries()) {
-      await undoAgentOnly("mouse");
+    const bridge = await loadBridge();
+    if (bridge.hasUndoableAgentEntries()) {
+      await bridge.undoAgentOnly("mouse");
     }
     if (preview && result) {
       setSplitMode(false);
@@ -672,6 +700,7 @@ function App() {
         if (!nextSelected.length) return;
 
         // Stage real UI-SDK Toggle controls in ClothesRail when visible, with reversible fallback.
+        const { stageStudioControls, studioAgent } = await loadBridge();
         const snapshot = studioAgent.snapshot();
         const changes: Array<{ ref: string; key: string; value: boolean }> = [];
         items.forEach((item, idx) => {
@@ -742,7 +771,7 @@ function App() {
         setStylistOpen(true);
       },
       undoAgentChanges: async () => {
-        await undoAgentOnly("mouse");
+        await (await loadBridge()).undoAgentOnly("mouse");
         toast.info("Undid AI changes");
       },
     }),
@@ -922,19 +951,21 @@ function App() {
         {/* Connect Keys Screen (first run or reconnect) */}
         {setup === "loading" ? null : connecting ? (
           <div className="vton-connect-wrap">
-            <ConnectKeys
-              skipLabel={
-                setup === "connect" ? "Look around first" : "Not now"
-              }
-              onConnected={() => {
-                void refreshKeys();
-                setSetup("ready");
-              }}
-              onSkip={() => {
-                saveSetupSkipped();
-                setSetup("ready");
-              }}
-            />
+            <Suspense fallback={null}>
+              <ConnectKeys
+                skipLabel={
+                  setup === "connect" ? "Look around first" : "Not now"
+                }
+                onConnected={() => {
+                  void refreshKeys();
+                  setSetup("ready");
+                }}
+                onSkip={() => {
+                  saveSetupSkipped();
+                  setSetup("ready");
+                }}
+              />
+            </Suspense>
           </div>
         ) : (
           /* Calm Fixed Fitting Room */
@@ -1086,54 +1117,64 @@ function App() {
         )}
 
         {/* Layer 3: Dismissible Ephemeral Generative UI Stylist Sheet */}
-        {!connecting && (
-          <StylistSheet
-            open={stylistOpen}
-            stagingBar={stylistOpen && stagingBar}
-            initialPrompt={stylistInitialPrompt}
-            live={stylistLive}
-            actions={stylistActions}
-            onClearInitialPrompt={() => setStylistInitialPrompt(undefined)}
-            onClose={() => setStylistOpen(false)}
-          />
+        {!connecting && stylistMounted && (
+          <Suspense fallback={null}>
+            <StylistSheet
+              open={stylistOpen}
+              stagingBar={stylistOpen && stagingBar}
+              initialPrompt={stylistInitialPrompt}
+              live={stylistLive}
+              actions={stylistActions}
+              onClearInitialPrompt={() => setStylistInitialPrompt(undefined)}
+              onClose={() => setStylistOpen(false)}
+            />
+          </Suspense>
         )}
       </main>
 
       {/* Playful Physics Wardrobe Drawer (FolderFloat + matter-js) */}
-      <WardrobeDrawer
-        open={drawerOpen}
-        onOpenChange={setDrawerOpen}
-        items={items}
-        selected={selected}
-        busy={busy || checking || !!commentPhoto}
-        hasModel={Boolean(model)}
-        onToggleItem={toggleItem}
-        onInspectItem={(item) => {
-          setDrawerOpen(false);
-          setInspected({ item });
-        }}
-        onRemoveItem={(item) => void removeItem(item)}
-        onAddFile={() => itemInput.current?.click()}
-        onDropInput={(input) => void importPhoto(input, false)}
-        onTrySelected={() => void runTryOn()}
-      />
+      {drawerMounted && (
+        <Suspense fallback={null}>
+          <WardrobeDrawer
+            open={drawerOpen}
+            onOpenChange={setDrawerOpen}
+            items={items}
+            selected={selected}
+            busy={busy || checking || !!commentPhoto}
+            hasModel={Boolean(model)}
+            onToggleItem={toggleItem}
+            onInspectItem={(item) => {
+              setDrawerOpen(false);
+              setInspected({ item });
+            }}
+            onRemoveItem={(item) => void removeItem(item)}
+            onAddFile={() => itemInput.current?.click()}
+            onDropInput={(input) => void importPhoto(input, false)}
+            onTrySelected={() => void runTryOn()}
+          />
+        </Suspense>
+      )}
 
       {/* Settings Drawer (Appearance + Local API Keys) */}
-      <SettingsSheet
-        open={settingsOpen}
-        onOpenChange={setSettingsOpen}
-        disabled={busy}
-        theme={theme}
-        onApplyTheme={handleApplyTheme}
-        onOpenPaletteTool={() => {
-          setStylistInitialPrompt("Open studio theme & palette preview");
-          setStylistOpen(true);
-        }}
-      />
+      {settingsMounted && (
+        <Suspense fallback={null}>
+          <SettingsSheet
+            open={settingsOpen}
+            onOpenChange={setSettingsOpen}
+            disabled={busy}
+            theme={theme}
+            onApplyTheme={handleApplyTheme}
+            onOpenPaletteTool={() => {
+              setStylistInitialPrompt("Open studio theme & palette preview");
+              setStylistOpen(true);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Enlarged Item Inspector (Extract Objects / Use as my photo) */}
       {inspected && (
-        <Suspense>
+        <Suspense fallback={null}>
           <Inspector
             key={`${inspected.item.id}-${inspected.autoExtract ? "extract" : "preview"}`}
             item={inspected.item}
@@ -1158,7 +1199,9 @@ function App() {
       )}
 
       {celebration > 0 && (
-        <PaperConfetti key={celebration} onFinish={finishCelebration} />
+        <Suspense fallback={null}>
+          <PaperConfetti key={celebration} onFinish={finishCelebration} />
+        </Suspense>
       )}
       <Toaster />
     </>

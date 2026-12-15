@@ -1,10 +1,16 @@
 // Side panel cold-start benchmark.
-//   node bench.mjs [--runs 7] [--browserbase] [--out result.json]
+//   node bench.mjs [--runs 7] [--browserbase] [--dist .output/chrome-mv3] [--out result.json]
 // Local: launches Chromium with the built extension (.output/chrome-mv3).
 // --browserbase: uploads the build as an extension and runs in a Browserbase
 // session (needs BROWSERBASE_API_KEY and BROWSERBASE_PROJECT_ID).
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
@@ -16,14 +22,16 @@ const arg = (name, fallback) => {
 const RUNS = Number(arg("runs", 7));
 const REMOTE = process.argv.includes("--browserbase");
 const OUT = arg("out");
-const DIST = resolve(".output/chrome-mv3");
+const DIST = resolve(arg("dist", ".output/chrome-mv3"));
 const READY = "Add your full-body photo";
 
 /** Bytes the side panel must fetch before first paint: html + entry js + its static imports + css. */
 function initialBytes() {
   const html = readFileSync(join(DIST, "sidepanel.html"), "utf8");
   const seen = new Set();
-  const queue = [...html.matchAll(/(?:src|href)="\/([^"]+\.(?:js|css))"/g)].map((m) => m[1]);
+  const queue = [...html.matchAll(/(?:src|href)="\/([^"]+\.(?:js|css))"/g)].map(
+    (m) => m[1],
+  );
   let bytes = Buffer.byteLength(html);
   while (queue.length) {
     const file = queue.pop();
@@ -33,7 +41,9 @@ function initialBytes() {
     bytes += Buffer.byteLength(text);
     // Static imports only; dynamic import() chunks are deferred and not counted.
     if (file.endsWith(".js"))
-      for (const m of text.matchAll(/(?:^|[;}\n])\s*import\s*(?:[\w$*{},\s]+from\s*)?["']\.?\.?\/?([^"']+\.js)["']/g))
+      for (const m of text.matchAll(
+        /(?:^|[;}\n])\s*import\s*(?:[\w$*{},\s]+from\s*)?["']\.?\.?\/?([^"']+\.js)["']/g,
+      ))
         queue.push(join("chunks", m[1].replace(/^(chunks\/)?/, "")));
   }
   return { bytes, files: seen.size };
@@ -45,20 +55,29 @@ const totalBytes = (dir) =>
     .filter((s) => s.isFile())
     .reduce((a, s) => a + s.size, 0);
 
+let uploaded; // one extension upload per benchmark, reused by every session
 async function browserbase() {
   const key = process.env.BROWSERBASE_API_KEY;
   const projectId = process.env.BROWSERBASE_PROJECT_ID;
-  if (!key || !projectId) throw new Error("Set BROWSERBASE_API_KEY and BROWSERBASE_PROJECT_ID");
-  const zip = join(mkdtempSync(join(tmpdir(), "bench-")), "ext.zip");
-  execFileSync("zip", ["-qr", zip, "."], { cwd: DIST });
-  const form = new FormData();
-  form.append("file", new Blob([readFileSync(zip)]), "ext.zip");
+  if (!key || !projectId)
+    throw new Error("Set BROWSERBASE_API_KEY and BROWSERBASE_PROJECT_ID");
   const api = (path, init) =>
     fetch(`https://api.browserbase.com/v1${path}`, {
       ...init,
       headers: { "X-BB-API-Key": key, ...init?.headers },
-    }).then(async (r) => (r.ok ? r.json() : Promise.reject(new Error(`${path} ${r.status} ${await r.text()}`))));
-  const ext = await api("/extensions", { method: "POST", body: form });
+    }).then(async (r) =>
+      r.ok
+        ? r.json()
+        : Promise.reject(new Error(`${path} ${r.status} ${await r.text()}`)),
+    );
+  uploaded ??= (() => {
+    const zip = join(mkdtempSync(join(tmpdir(), "bench-")), "ext.zip");
+    execFileSync("zip", ["-qr", zip, "."], { cwd: DIST });
+    const form = new FormData();
+    form.append("file", new Blob([readFileSync(zip)]), "ext.zip");
+    return api("/extensions", { method: "POST", body: form });
+  })();
+  const ext = await uploaded;
   const session = await api("/sessions", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -100,15 +119,23 @@ async function measure(context, origin) {
     }).observe({ type: "longtask", buffered: true });
     const tick = () => {
       const ready = [...document.querySelectorAll("button")].some(
-        (b) => b.getAttribute("aria-label") === label || b.textContent?.trim() === label,
+        (b) =>
+          b.getAttribute("aria-label") === label ||
+          b.textContent?.trim() === label,
       );
-      if (ready) globalThis.__bench = { ready: performance.now(), longTasks: () => longTasks };
+      if (ready)
+        globalThis.__bench = {
+          ready: performance.now(),
+          longTasks: () => longTasks,
+        };
       else requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
   }, READY);
   await page.goto(`${origin}/sidepanel.html`);
-  await page.waitForFunction(() => globalThis.__bench, null, { timeout: 30000 });
+  await page.waitForFunction(() => globalThis.__bench, null, {
+    timeout: 30000,
+  });
   await page.waitForTimeout(1000); // let deferred work settle before reading cost
   await cdp.send("HeapProfiler.collectGarbage");
   const { metrics } = await cdp.send("Performance.getMetrics");
@@ -116,14 +143,19 @@ async function measure(context, origin) {
   const inPage = await page.evaluate(() => ({
     ready: globalThis.__bench.ready,
     longTasks: globalThis.__bench.longTasks(),
-    fcp: performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? null,
+    fcp:
+      performance.getEntriesByName("first-contentful-paint")[0]?.startTime ??
+      null,
   }));
   await page.close();
   return {
     readyMs: inPage.ready,
     fcpMs: inPage.fcp,
     longTaskMs: inPage.longTasks,
+    domInteractiveMs: inPage.domInteractive,
     scriptMs: m.ScriptDuration * 1000,
+    styleMs: m.RecalcStyleDuration * 1000,
+    layoutMs: m.LayoutDuration * 1000,
     taskMs: m.TaskDuration * 1000,
     heapMB: m.JSHeapUsedSize / 2 ** 20,
     domNodes: m.Nodes,
@@ -142,9 +174,12 @@ async function coldRun() {
   const { context, close } = REMOTE ? await browserbase() : await local();
   try {
     const worker =
-      context.serviceWorkers()[0] ?? (await context.waitForEvent("serviceworker", { timeout: 20000 }));
+      context.serviceWorkers()[0] ??
+      (await context.waitForEvent("serviceworker", { timeout: 20000 }));
     const origin = `chrome-extension://${new URL(worker.url()).host}`;
-    await worker.evaluate(() => chrome.storage.local.set({ "atelier.setup": "skipped" }));
+    await worker.evaluate(() =>
+      chrome.storage.local.set({ "atelier.setup": "skipped" }),
+    );
     return await measure(context, origin);
   } finally {
     await close();
@@ -154,7 +189,9 @@ async function coldRun() {
 {
   const runs = [];
   for (let i = 0; i < RUNS; i++) runs.push(await coldRun());
-  const summary = Object.fromEntries(Object.keys(runs[0]).map((k) => [k, median(runs.map((r) => r[k]))]));
+  const summary = Object.fromEntries(
+    Object.keys(runs[0]).map((k) => [k, median(runs.map((r) => r[k]))]),
+  );
   const result = {
     target: REMOTE ? "browserbase" : "local",
     runs: RUNS,
@@ -164,5 +201,6 @@ async function coldRun() {
     distKB: totalBytes(DIST) / 1024,
   };
   console.log(JSON.stringify(result, null, 2));
-  if (OUT) writeFileSync(OUT, JSON.stringify({ ...result, raw: runs }, null, 2));
+  if (OUT)
+    writeFileSync(OUT, JSON.stringify({ ...result, raw: runs }, null, 2));
 }

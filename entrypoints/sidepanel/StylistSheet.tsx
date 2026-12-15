@@ -14,6 +14,8 @@ import {
   X,
 } from "lucide-react";
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -43,11 +45,25 @@ import type {
 } from "../../src/stylist-types";
 import type { AccentPreset, StudioThemeConfig } from "../../src/theme";
 import { FitCritiqueTool } from "./tools/FitCritiqueTool";
-import { LookCompareStripTool } from "./tools/LookCompareStripTool";
 import { OutfitCompareTool } from "./tools/OutfitCompareTool";
-import { PalettePreviewTool } from "./tools/PalettePreviewTool";
-import { SheetPieceExtractorTool } from "./tools/SheetPieceExtractorTool";
 import { StylingRecipeTool } from "./tools/StylingRecipeTool";
+
+// Heavier tools (ImageCompare pulls in motion) load only when the model emits them.
+const LookCompareStripTool = lazy(() =>
+  import("./tools/LookCompareStripTool").then((m) => ({
+    default: m.LookCompareStripTool,
+  })),
+);
+const PalettePreviewTool = lazy(() =>
+  import("./tools/PalettePreviewTool").then((m) => ({
+    default: m.PalettePreviewTool,
+  })),
+);
+const SheetPieceExtractorTool = lazy(() =>
+  import("./tools/SheetPieceExtractorTool").then((m) => ({
+    default: m.SheetPieceExtractorTool,
+  })),
+);
 
 const toolIcons = {
   FitCritique: Ruler,
@@ -230,21 +246,31 @@ export function StylistSheet({
         <StylingRecipeTool props={props} live={live} actions={sheetActions} />
       ),
       renderSheetPieceExtractor: (props) => (
-        <SheetPieceExtractorTool
-          props={props}
-          live={live}
-          actions={sheetActions}
-        />
+        <Suspense fallback={null}>
+          <SheetPieceExtractorTool
+            props={props}
+            live={live}
+            actions={sheetActions}
+          />
+        </Suspense>
       ),
       renderLookCompareStrip: (props) => (
-        <LookCompareStripTool
-          props={props}
-          live={live}
-          actions={sheetActions}
-        />
+        <Suspense fallback={null}>
+          <LookCompareStripTool
+            props={props}
+            live={live}
+            actions={sheetActions}
+          />
+        </Suspense>
       ),
       renderPalettePreview: (props) => (
-        <PalettePreviewTool props={props} live={live} actions={sheetActions} />
+        <Suspense fallback={null}>
+          <PalettePreviewTool
+            props={props}
+            live={live}
+            actions={sheetActions}
+          />
+        </Suspense>
       ),
     }),
     [live, sheetActions, asking, submitPrompt],

@@ -1,4 +1,3 @@
-import { Renderer } from "@openuidev/react-lang";
 import { Toggle } from "@ui-sdk/react/toggle";
 import { Columns2, History, LoaderCircle, Undo2, Upload, X } from "lucide-react";
 import {
@@ -12,15 +11,20 @@ import {
   type DragEvent,
   type RefObject,
 } from "react";
-import { ImageCompare } from "../../src/components/arc/image-compare/image-compare";
 import { Button } from "../../src/components/ui/button";
 import { HalftoneGlassSquircle } from "../../src/components/ui/image-generation-loader";
 import fittingSketch from "../../src/fitting-sketch.svg";
 import { dropped, internal, type Item } from "../../src/images";
-import { placement } from "../../src/library";
 import type { CommentTurn, PhotoComment } from "../../src/render";
 import type { GenerationEntry } from "../../src/stylist-types";
 
+// Only needed once a result exists / while rendering; keep motion + OpenUI off the startup path.
+const ImageCompare = lazy(() =>
+  import("../../src/components/arc/image-compare/image-compare").then((m) => ({
+    default: m.ImageCompare,
+  })),
+);
+const PlacementStatus = lazy(() => import("./PlacementStatus"));
 const CommentEditor = lazy(() =>
   import("./CommentEditor").then((m) => ({ default: m.CommentEditor })),
 );
@@ -194,14 +198,18 @@ export function StageView({
           <>
             <div className="stage-media">
               {showSplit ? (
-                <ImageCompare
-                  className="stage-split"
-                  aspectRatio="3 / 4"
-                  labels={false}
-                  label="Compare before and after try-on"
-                  before={<img src={model} alt="Original model photo" />}
-                  after={<img src={result} alt="Edited scene" />}
-                />
+                <Suspense
+                  fallback={<img src={result} alt="" className="stage-photo" draggable={false} />}
+                >
+                  <ImageCompare
+                    className="stage-split"
+                    aspectRatio="3 / 4"
+                    labels={false}
+                    label="Compare before and after try-on"
+                    before={<img src={model} alt="Original model photo" />}
+                    after={<img src={result} alt="Edited scene" />}
+                  />
+                </Suspense>
               ) : (
                 <img
                   key={visiblePhoto === model ? "before" : "after"}
@@ -349,11 +357,11 @@ export function StageView({
                 />
                 <div className="stage-loading__meta">
                   <span className="stage-loading__mode">
-                    <Renderer
-                      library={placement}
-                      response={placementUi || 'root = Placement("Analyze")'}
-                      isStreaming
-                    />
+                    <Suspense fallback={"\u00a0"}>
+                      <PlacementStatus
+                        response={placementUi || 'root = Placement("Analyze")'}
+                      />
+                    </Suspense>
                   </span>
                   <span className="stage-loading__sub">
                     Rendering your look…
