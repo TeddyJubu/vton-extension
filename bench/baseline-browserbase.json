@@ -1,0 +1,97 @@
+{
+  "target": "browserbase",
+  "runs": 7,
+  "date": "2026-12-15T10:26:33.523Z",
+  "median": {
+    "readyMs": 875.5999999940395,
+    "fcpMs": 716,
+    "longTaskMs": 475,
+    "scriptMs": 446.801,
+    "taskMs": 900.4680000000001,
+    "heapMB": 5.2421417236328125,
+    "domNodes": 264,
+    "requests": 10,
+    "loadedKB": 1165.7607421875
+  },
+  "initialKB": 1084.30859375,
+  "distKB": 6989.7158203125,
+  "raw": [
+    {
+      "readyMs": 875.5999999940395,
+      "fcpMs": 716,
+      "longTaskMs": 486,
+      "scriptMs": 459.792,
+      "taskMs": 968.47,
+      "heapMB": 5.2421417236328125,
+      "domNodes": 264,
+      "requests": 10,
+      "loadedKB": 1165.7607421875
+    },
+    {
+      "readyMs": 858.7000000029802,
+      "fcpMs": 716,
+      "longTaskMs": 474,
+      "scriptMs": 456.28200000000004,
+      "taskMs": 951.357,
+      "heapMB": 5.242137908935547,
+      "domNodes": 264,
+      "requests": 10,
+      "loadedKB": 1165.7607421875
+    },
+    {
+      "readyMs": 836.1000000014901,
+      "fcpMs": 680,
+      "longTaskMs": 475,
+      "scriptMs": 446.801,
+      "taskMs": 888.18,
+      "heapMB": 5.2421417236328125,
+      "domNodes": 264,
+      "requests": 10,
+      "loadedKB": 1165.7607421875
+    },
+    {
+      "readyMs": 887.5999999940395,
+      "fcpMs": 728,
+      "longTaskMs": 590,
+      "scriptMs": 461.58700000000005,
+      "taskMs": 929.5790000000001,
+      "heapMB": 5.242168426513672,
+      "domNodes": 264,
+      "requests": 10,
+      "loadedKB": 1165.7607421875
+    },
+    {
+      "readyMs": 834.1999999955297,
+      "fcpMs": 692,
+      "longTaskMs": 447,
+      "scriptMs": 416.625,
+      "taskMs": 900.4680000000001,
+      "heapMB": 5.2421417236328125,
+      "domNodes": 264,
+      "requests": 10,
+      "loadedKB": 1165.7607421875
+    },
+    {
+      "readyMs": 1076.2000000029802,
+      "fcpMs": 936,
+      "longTaskMs": 464,
+      "scriptMs": 435.91600000000005,
+      "taskMs": 839.558,
+      "heapMB": 5.2421417236328125,
+      "domNodes": 264,
+      "requests": 10,
+      "loadedKB": 1165.7607421875
+    },
+    {
+      "readyMs": 1080.3999999985099,
+      "fcpMs": 936,
+      "longTaskMs": 477,
+      "scriptMs": 445.93899999999996,
+      "taskMs": 899.273,
+      "heapMB": 5.2421417236328125,
+      "domNodes": 264,
+      "requests": 10,
+      "loadedKB": 1165.7607421875
+    }
+  ]
+}

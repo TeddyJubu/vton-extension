@@ -68,6 +68,15 @@ node ../.agents/skills/vton-openui-uisdk-showcase/scripts/audit-stack-invariants
 
 Playwright tests use an isolated Chromium profile, strict UI-SDK mode, synthetic images and mocked HTTP requests. They make no live AI calls, use no personal photos or keys, and run no paid services. Screenshots captured by the polish regression flow are temporary files in `.wxt/vton-polish-evidence/`.
 
+Side panel cold-start benchmark (after `npm run build`; one fresh browser per run, 4× CPU throttle, all HTTP blocked):
+
+```sh
+node bench.mjs --runs 9                      # local Chromium
+BROWSERBASE_API_KEY=… BROWSERBASE_PROJECT_ID=… node bench.mjs --browserbase --runs 7
+```
+
+Results live in `bench/` (see `bench/RESULTS.md`).
+
 The logo source is `src/logo.svg`. Re-export `public/icon/*.png` if you change it; the 128px icon has 16px of padding, as the Chrome Web Store asks, and the 16px and 32px icons use a tighter crop (`viewBox="680 680 640 640"`) so the letters stay readable.
 
 Regenerate OpenUI specs after component schema changes:

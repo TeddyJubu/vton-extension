@@ -1,30 +1,22 @@
-import {
-  Menu,
-  MenuContent,
-  MenuItem,
-  MenuItemIcon,
-  MenuSeparator,
-  MenuTrigger,
-} from "@ui-sdk/react/menu";
 import { Toggle } from "@ui-sdk/react/toggle";
 import {
   Check,
   ChevronLeft,
   ChevronRight,
   Ellipsis,
-  Expand,
   FolderOpen,
   Plus,
-  Sparkles,
-  UserRound,
   X,
 } from "lucide-react";
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
+  type ButtonHTMLAttributes,
   type DragEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
@@ -70,6 +62,27 @@ function measureTrack(track: HTMLDivElement | null): RailMetrics {
   };
 }
 
+const RailTileMenu = lazy(() => import("./RailTileMenu"));
+
+/** Stand-in for the options trigger until the menu chunk loads (same name, so no layout or label change). */
+const moreButton = (
+  index: number,
+  busy: boolean,
+  handlers?: Pick<ButtonHTMLAttributes<HTMLButtonElement>, "onPointerEnter" | "onClick">,
+) => (
+  <button
+    type="button"
+    className="rail-tile__more"
+    aria-label={`Options for item ${index + 1}`}
+    aria-haspopup="menu"
+    title="More options"
+    disabled={busy}
+    {...handlers}
+  >
+    <Ellipsis aria-hidden="true" />
+  </button>
+);
+
 export function ClothesRail({
   items,
   selected,
@@ -101,6 +114,9 @@ export function ClothesRail({
 }) {
   const selectedIds = new Set(selected.map((s) => s.id));
   const [dragOver, setDragOver] = useState(false);
+  // ponytail: menu chunk loads on first hover/click of any options button; never if unused.
+  const [menuReady, setMenuReady] = useState(false);
+  const [menuOpenFor, setMenuOpenFor] = useState<string | null>(null);
   const [metrics, setMetrics] = useState<RailMetrics>(EMPTY_METRICS);
   const [sliding, setSliding] = useState(false);
   const [scrubbing, setScrubbing] = useState(false);
@@ -455,75 +471,35 @@ export function ClothesRail({
                 >
                   <X size={12} strokeWidth={2.25} aria-hidden="true" />
                 </button>
-                <Menu
-                  onAction={(value) => {
-                    if (value === "toggle") onToggleItem(item, !isSelected);
-                    else if (value === "preview") onInspectItem(item);
-                    else if (value === "extract") onExtractItem(item);
-                    else if (value === "use-model") onUseAsModel(item);
-                    else if (value === "remove") {
-                      requestAnimationFrame(() => focusNeighborAfterRemove(index));
-                      onRemoveItem(item);
-                    }
-                  }}
-                >
-                  <MenuTrigger
-                    className="rail-tile__more"
-                    aria-label={`Options for item ${index + 1}`}
-                    title="More options"
-                    disabled={busy}
-                  >
-                    <Ellipsis aria-hidden="true" />
-                  </MenuTrigger>
-                  <MenuContent
-                    className="rail-tile__menu"
-                    side="top"
-                    align="start"
-                    sideOffset={6}
-                    collisionPadding={10}
-                  >
-                    <MenuItem className="rail-tile__menu-item" value="toggle">
-                      <MenuItemIcon>
-                        <Check size={14} aria-hidden="true" />
-                      </MenuItemIcon>
-                      {isSelected ? "Remove from try-on" : "Select for try-on"}
-                    </MenuItem>
-                    <MenuItem className="rail-tile__menu-item" value="preview">
-                      <MenuItemIcon>
-                        <Expand size={14} aria-hidden="true" />
-                      </MenuItemIcon>
-                      Preview full image
-                    </MenuItem>
-                    <MenuItem
-                      className="rail-tile__menu-item"
-                      value="extract"
-                      data-agent-confirm="Send this wardrobe photo to Muse (Meta) once to identify visible products. Charges may apply."
-                    >
-                      <MenuItemIcon>
-                        <Sparkles size={14} aria-hidden="true" />
-                      </MenuItemIcon>
-                      Extract objects
-                    </MenuItem>
-                    <MenuItem className="rail-tile__menu-item" value="use-model">
-                      <MenuItemIcon>
-                        <UserRound size={14} aria-hidden="true" />
-                      </MenuItemIcon>
-                      Use as my photo
-                    </MenuItem>
-                    <MenuSeparator className="rail-tile__menu-sep" />
-                    <MenuItem
-                      className="rail-tile__menu-item"
-                      value="remove"
-                      destructive
-                      data-agent-hidden=""
-                    >
-                      <MenuItemIcon>
-                        <X size={14} aria-hidden="true" />
-                      </MenuItemIcon>
-                      Remove
-                    </MenuItem>
-                  </MenuContent>
-                </Menu>
+                {menuReady ? (
+                  <Suspense fallback={moreButton(index, busy)}>
+                    <RailTileMenu
+                      index={index}
+                      isSelected={isSelected}
+                      busy={busy}
+                      defaultOpen={menuOpenFor === item.id}
+                      onAction={(value) => {
+                        if (value === "toggle") onToggleItem(item, !isSelected);
+                        else if (value === "preview") onInspectItem(item);
+                        else if (value === "extract") onExtractItem(item);
+                        else if (value === "use-model") onUseAsModel(item);
+                        else if (value === "remove") {
+                          requestAnimationFrame(() => focusNeighborAfterRemove(index));
+                          onRemoveItem(item);
+                        }
+                      }}
+                    />
+                  </Suspense>
+                ) : (
+                  moreButton(index, busy, {
+                    onPointerEnter: () => setMenuReady(true),
+                    onClick: (e) => {
+                      e.stopPropagation();
+                      setMenuOpenFor(item.id);
+                      setMenuReady(true);
+                    },
+                  })
+                )}
               </div>
             );
           })}
