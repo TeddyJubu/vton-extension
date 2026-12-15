@@ -1,0 +1,119 @@
+{
+  "target": "local",
+  "runs": 9,
+  "date": "2026-12-15T10:08:28.717Z",
+  "median": {
+    "readyMs": 533.5999999940395,
+    "fcpMs": 312,
+    "longTaskMs": 384,
+    "scriptMs": 282.538,
+    "taskMs": 724.982,
+    "heapMB": 4.424549102783203,
+    "domNodes": 264,
+    "requests": 10,
+    "loadedKB": 1165.7607421875
+  },
+  "initialKB": 1084.30859375,
+  "distKB": 6989.7158203125,
+  "raw": [
+    {
+      "readyMs": 423.69999998807907,
+      "fcpMs": 264,
+      "longTaskMs": 278,
+      "scriptMs": 214.356,
+      "taskMs": 576.5630000000001,
+      "heapMB": 4.424552917480469,
+      "domNodes": 264,
+      "requests": 10,
+      "loadedKB": 1165.7607421875
+    },
+    {
+      "readyMs": 297.19999998807907,
+      "fcpMs": 188,
+      "longTaskMs": 174,
+      "scriptMs": 186.523,
+      "taskMs": 451.586,
+      "heapMB": 4.424549102783203,
+      "domNodes": 264,
+      "requests": 10,
+      "loadedKB": 1165.7607421875
+    },
+    {
+      "readyMs": 533.5999999940395,
+      "fcpMs": 344,
+      "longTaskMs": 384,
+      "scriptMs": 283.65200000000004,
+      "taskMs": 724.982,
+      "heapMB": 4.424549102783203,
+      "domNodes": 264,
+      "requests": 10,
+      "loadedKB": 1165.7607421875
+    },
+    {
+      "readyMs": 575.3000000119209,
+      "fcpMs": 368,
+      "longTaskMs": 410,
+      "scriptMs": 304.37199999999996,
+      "taskMs": 777.806,
+      "heapMB": 4.424549102783203,
+      "domNodes": 264,
+      "requests": 10,
+      "loadedKB": 1165.7607421875
+    },
+    {
+      "readyMs": 559.7999999821186,
+      "fcpMs": 312,
+      "longTaskMs": 508,
+      "scriptMs": 282.538,
+      "taskMs": 861.34,
+      "heapMB": 4.422214508056641,
+      "domNodes": 264,
+      "requests": 10,
+      "loadedKB": 1165.7607421875
+    },
+    {
+      "readyMs": 520.2999999821186,
+      "fcpMs": 304,
+      "longTaskMs": 326,
+      "scriptMs": 261.553,
+      "taskMs": 721.4350000000001,
+      "heapMB": 4.424591064453125,
+      "domNodes": 264,
+      "requests": 10,
+      "loadedKB": 1165.7607421875
+    },
+    {
+      "readyMs": 597.0999999940395,
+      "fcpMs": 352,
+      "longTaskMs": 696,
+      "scriptMs": 324.55400000000003,
+      "taskMs": 1071.89,
+      "heapMB": 4.422210693359375,
+      "domNodes": 264,
+      "requests": 10,
+      "loadedKB": 1165.7607421875
+    },
+    {
+      "readyMs": 615.7000000178814,
+      "fcpMs": 352,
+      "longTaskMs": 452,
+      "scriptMs": 315.952,
+      "taskMs": 818.979,
+      "heapMB": 4.424552917480469,
+      "domNodes": 264,
+      "requests": 10,
+      "loadedKB": 1165.7607421875
+    },
+    {
+      "readyMs": 390.5,
+      "fcpMs": 276,
+      "longTaskMs": 229,
+      "scriptMs": 247.757,
+      "taskMs": 513.349,
+      "heapMB": 4.425556182861328,
+      "domNodes": 264,
+      "requests": 10,
+      "loadedKB": 1165.7607421875
+    }
+  ]
+}
