@@ -91,6 +91,20 @@ const PaperConfetti = lazy(() =>
 // (and its single module-scope agent) loads once, after first paint or on use.
 const loadBridge = () => import("../../src/agent-bridge");
 
+/**
+ * Decides WHEN the UI-SDK agent bridge (~98 KB: agent, history, observe) loads.
+ * Call `start` at most once; return a cleanup that cancels anything still pending.
+ * Callers that need the bridge (undo, staging, Stylist actions) always await
+ * loadBridge() themselves, so a late start never breaks them. Only human edits
+ * made before `start` runs go unrecorded in history and the Stylist's context.
+ */
+function scheduleBridgeLoad(start: () => void): () => void {
+  // ponytail: loads at first idle. Loading on first pointerdown/keydown instead saves ~98 KB for
+  // view-only sessions but leaves the first human edit unrecorded.
+  const idle = requestIdleCallback(start, { timeout: 1500 });
+  return () => cancelIdleCallback(idle);
+}
+
 /** Mount a sheet only once it is first opened, then keep it mounted. */
 function useOpenedOnce(open: boolean) {
   const [opened, setOpened] = useState(open);
@@ -240,7 +254,7 @@ function App() {
     let cancelled = false;
     let stopObs: (() => void) | undefined;
     let stopStaged: (() => void) | undefined;
-    const idle = requestIdleCallback(
+    const cancelSchedule = scheduleBridgeLoad(
       () =>
         void loadBridge().then((bridge) => {
           if (cancelled) return;
@@ -249,12 +263,11 @@ function App() {
           });
           stopStaged = bridge.subscribeStagedHandle(setStagedHandle);
         }),
-      { timeout: 1500 },
     );
 
     return () => {
       cancelled = true;
-      cancelIdleCallback(idle);
+      cancelSchedule();
       controller.current?.abort();
       stopObs?.();
       stopStaged?.();
