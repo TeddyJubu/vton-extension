@@ -31,6 +31,7 @@ import {
   StylistRuntimeContext,
 } from "../../src/library";
 import { containsKey } from "../../src/render";
+import { smoothHeight } from "../../src/smooth";
 import {
   buildStylistChips,
   composeStylistTool,
@@ -246,7 +247,7 @@ export function StylistSheet({
         <StylingRecipeTool props={props} live={live} actions={sheetActions} />
       ),
       renderSheetPieceExtractor: (props) => (
-        <Suspense fallback={null}>
+        <Suspense fallback={<span className="tool-pending" />}>
           <SheetPieceExtractorTool
             props={props}
             live={live}
@@ -255,7 +256,7 @@ export function StylistSheet({
         </Suspense>
       ),
       renderLookCompareStrip: (props) => (
-        <Suspense fallback={null}>
+        <Suspense fallback={<span className="tool-pending" />}>
           <LookCompareStripTool
             props={props}
             live={live}
@@ -264,7 +265,7 @@ export function StylistSheet({
         </Suspense>
       ),
       renderPalettePreview: (props) => (
-        <Suspense fallback={null}>
+        <Suspense fallback={<span className="tool-pending" />}>
           <PalettePreviewTool
             props={props}
             live={live}
@@ -376,6 +377,7 @@ export function StylistSheet({
       <DialogBackdrop className="stylist-scrim" />
       <DialogContent
         inline
+        ref={smoothHeight}
         className="stylist-sheet"
         initialFocus={() => backRef.current ?? inputRef.current}
         aria-label={turn ? toolTitles[turn.tool] : "Stylist tools"}

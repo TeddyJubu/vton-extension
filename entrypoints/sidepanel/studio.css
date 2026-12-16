@@ -516,6 +516,25 @@
   display: block;
 }
 
+.stage-media > * { grid-area: 1 / 1; }
+
+/* The outgoing photo waits until the incoming one covers it, so the stage never dims. */
+.stage-photo[data-shown="true"] {
+  z-index: 1;
+  transition: opacity var(--move) var(--settle);
+}
+
+/* A restored look replaces the current one, so it fades in over the original. */
+@starting-style {
+  img + .stage-photo[data-shown="true"] { opacity: 0; }
+}
+
+.stage-photo[data-shown="false"] {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--move) var(--settle) calc(var(--move) / 2);
+}
+
 .stage-photo[data-editable="true"] {
   cursor: crosshair;
 }
@@ -1002,6 +1021,7 @@
     var(--hole) 0 calc(var(--tile) * 0.6) / var(--pitch) 100%,
     var(--hole) calc(var(--tile) * 0.5) 0 / 100% var(--pitch);
   mask-composite: intersect;
+  transition: background-color 180ms var(--press);
 }
 
 .stamp img {
@@ -1253,7 +1273,7 @@
   inset: 0;
   background: rgb(23 20 16 / 36%);
   backdrop-filter: blur(4px);
-  transition: opacity 180ms var(--press);
+  transition: opacity 280ms var(--press);
 }
 
 /* Keep the drag source mounted while exposing the actual photo underneath. */
@@ -1310,19 +1330,20 @@
   overscroll-behavior: contain;
   scrollbar-width: thin;
   box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.18);
-  transition: transform 280ms var(--settle), opacity 180ms var(--press);
+  transition: transform 360ms var(--settle);
 }
 
-:is(.settings-sheet,.wardrobe-sheet,.stylist-sheet,.sheet-backdrop,.stylist-scrim):is([data-starting-style],[data-ending-style]) {
+:is(.sheet-backdrop,.stylist-scrim):is([data-starting-style],[data-ending-style]) {
   opacity: 0;
 }
 
+/* Sheets travel their full height; the extra 48px clears their shadow. */
 :is(.settings-sheet,.wardrobe-sheet,.stylist-sheet):is([data-starting-style],[data-ending-style]) {
-  transform: translate(-50%, 24px);
+  transform: translate(-50%, calc(100% + 48px));
 }
 
 :is(.settings-sheet,.wardrobe-sheet,.stylist-sheet,.sheet-backdrop,.stylist-scrim)[data-ending-style] {
-  transition-duration: 140ms;
+  transition-duration: 240ms;
   pointer-events: none;
 }
 
@@ -1522,6 +1543,8 @@
   overflow: hidden;
   gap: 14px;
 }
+
+.stylist-sheet:has(.tool-pending) { height: var(--last-height); }
 
 .stylist-sheet__head {
   flex: none;
@@ -1832,7 +1855,79 @@ details[open] > .stylist-disclosure::after,
 }
 
 @keyframes studio-image {
-  from { opacity: .45; }
+  from { opacity: 0; }
+}
+
+/* Changes made through smoothly() in src/smooth.ts. Named elements ignore clicks while
+   they move, so each scope names only what it changes. */
+:root {
+  --move: 280ms;
+}
+
+/* Chrome names the host "root" by default, which would make the whole panel ignore clicks. */
+.vton-app, .wardrobe-sheet { view-transition-name: none; }
+
+.vton-app:active-view-transition-type(studio) {
+  .vton-alert { view-transition-name: alert; }
+  .staging-bar { view-transition-name: staging; }
+  .stage-frame { view-transition-name: stage; }
+  /* On their own, so they keep their size when the photo grows. */
+  .stage-seg, .stage-top-right, .stage-bl, .stage-br { view-transition-name: match-element; }
+  .stage-comment-tray { view-transition-name: tray; }
+  .clothes-rail { view-transition-name: rail; }
+  .vton-footer { view-transition-name: footer; }
+  .vton-connect-wrap { view-transition-name: connect; }
+}
+
+.vton-app:is(:active-view-transition-type(outfit), :active-view-transition-type(clothes)) {
+  .stage-frame { view-transition-name: stage; }
+  .vton-footer { view-transition-name: footer; }
+  .stage-outfit__card { view-transition-name: match-element; view-transition-class: piece; }
+}
+
+:is(.vton-app, .wardrobe-sheet):active-view-transition-type(clothes) {
+  .rail-tile-wrap, .rail-tile--add, .tray .card {
+    view-transition-name: match-element;
+    view-transition-class: piece;
+  }
+  .clothes-rail__nav { view-transition-name: match-element; }
+}
+
+::view-transition { pointer-events: none; }
+
+::view-transition-group(*),
+::view-transition-old(*),
+::view-transition-new(*) {
+  animation-duration: var(--move);
+  animation-timing-function: var(--settle);
+}
+
+/* Crop rather than squash when the two states differ in size. */
+::view-transition-old(*),
+::view-transition-new(*) {
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+  overflow: clip;
+}
+
+::view-transition-old(*.piece):only-child { animation-name: piece-out; }
+::view-transition-new(*.piece):only-child { animation-name: piece-in; }
+
+@keyframes piece-out { to { opacity: 0; scale: .8; } }
+@keyframes piece-in { from { opacity: 0; scale: .8; } }
+
+/* Ticks stay mounted, so they ease out as well as in. */
+.rail-tile__check,
+.wardrobe-card__check {
+  opacity: 0;
+  scale: .6;
+  transition: opacity 160ms var(--press), scale 220ms var(--settle);
+}
+
+[data-pressed] > :is(.rail-tile__check, .wardrobe-card__check) {
+  opacity: 1;
+  scale: 1;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -1851,11 +1946,11 @@ details[open] > .stylist-disclosure::after,
     animation-delay: 55ms;
   }
 
-  .stage-photo, .stage-split, .stage-loading, .vton-footer__pair {
-    animation: studio-image 170ms var(--press);
+  .stage-split, .stage-loading, .clothes-rail__nav, .vton-topbar__actions {
+    animation: studio-image 220ms var(--press);
   }
 
-  .rail-tile__check, .wardrobe-card__check, .comment-pin,
+  .comment-pin,
   .stored-key, .mode-toggle svg, .connect-field__ok {
     animation: studio-select 210ms var(--settle);
   }

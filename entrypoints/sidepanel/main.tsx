@@ -54,6 +54,7 @@ import type {
   StylistActions,
   StylistLiveContext,
 } from "../../src/stylist-types";
+import { decoded, smoothly } from "../../src/smooth";
 import {
   applyStudioTheme,
   DEFAULT_THEME,
@@ -175,7 +176,13 @@ function App() {
   const [threads, setThreads] = useState<CommentTurn[][]>([]);
 
   // Alerts, permissions, celebrations, UI-SDK staging & observations
-  const [error, setError] = useState<Error | undefined>(undefined);
+  const [error, showError] = useState<Error | undefined>(undefined);
+  const errorRef = useRef<Error | undefined>(undefined);
+  const setError = useCallback((next?: Error) => {
+    if (errorRef.current === next) return;
+    errorRef.current = next;
+    void smoothly("studio", () => showError(next));
+  }, []);
   const [accessModel, setAccessModel] = useState(false);
   const [celebration, setCelebration] = useState(0);
   const [stagedHandle, setStagedHandle] = useState<ActiveStagedHandle | null>(
@@ -211,8 +218,13 @@ function App() {
 
   // Theme apply + persist
   const handleApplyTheme = useCallback((next: StudioThemeConfig) => {
-    setTheme(next);
-    applyStudioTheme(next);
+    const apply = () => {
+      setTheme(next);
+      applyStudioTheme(next);
+    };
+    // Accent changes can stream from a color picker, so only light/dark blends.
+    if (next.mode === document.documentElement.dataset.theme) apply();
+    else void smoothly("theme", apply);
     void saveTheme(next);
   }, []);
 
@@ -261,7 +273,9 @@ function App() {
           stopObs = bridge.startStudioObserver(() => {
             setObservedDeltas(bridge.peekObservedChanges());
           });
-          stopStaged = bridge.subscribeStagedHandle(setStagedHandle);
+          stopStaged = bridge.subscribeStagedHandle((handle) => {
+            void smoothly("studio", () => setStagedHandle(handle));
+          });
         }),
     );
 
@@ -314,26 +328,30 @@ function App() {
   const cancelRender = useCallback(() => {
     controller.current?.abort();
     controller.current = null;
-    setPlacementUi("");
-    setCommentPhoto(undefined);
+    void smoothly("studio", () => {
+      setPlacementUi("");
+      setCommentPhoto(undefined);
+    });
   }, []);
 
   const replaceModel = useCallback(
     (src: string) => {
       cancelRender();
-      setChecking(false);
       setError(undefined);
-      setThreads([]);
-      setCommentThread(undefined);
       void loadBridge().then((bridge) => bridge.studioHistory.clear());
-      setGenerations([]);
-      setResult("");
-      setPreview(false);
-      setSplitMode(false);
-      if (!src) setOutfitAccent(undefined);
-      setModel(src);
+      void smoothly("studio", () => {
+        setChecking(false);
+        setThreads([]);
+        setCommentThread(undefined);
+        setGenerations([]);
+        setResult("");
+        setPreview(false);
+        setSplitMode(false);
+        if (!src) setOutfitAccent(undefined);
+        setModel(src);
+      });
     },
-    [cancelRender],
+    [cancelRender, setError],
   );
 
   const importPhoto = useCallback(
@@ -358,11 +376,14 @@ function App() {
               "No person found in that photo. Choose one that shows a person with a clear face.",
             );
           }
+          await decoded(src);
+          if (version !== revision.current) return;
           replaceModel(src);
           toast.success("Photo added");
         } else {
           await store(src);
-          setItems(await collection());
+          const next = await collection();
+          void smoothly("clothes", () => setItems(next));
           toast.success(
             setup === "ready" ? "Added to wardrobe" : "Saved for later",
           );
@@ -388,7 +409,7 @@ function App() {
   }, []);
 
   const toggleItem = useCallback(
-    (item: Item, pressed: boolean) => {
+    (item: Item, pressed: boolean, smooth = true) => {
       if (busy || checking || inspected) return;
       if (commentPhoto) {
         setError(Error("Finish or close your detail edit first."));
@@ -400,12 +421,15 @@ function App() {
         return;
       }
       setError(undefined);
-      setSelected((current) => {
-        const exists = current.some((entry) => entry.id === item.id);
-        if (exists === pressed) return current;
-        if (!pressed) return current.filter((entry) => entry.id !== item.id);
-        return current.length < maxSceneItems ? [...current, item] : current;
-      });
+      const apply = () =>
+        setSelected((current) => {
+          const exists = current.some((entry) => entry.id === item.id);
+          if (exists === pressed) return current;
+          if (!pressed) return current.filter((entry) => entry.id !== item.id);
+          return current.length < maxSceneItems ? [...current, item] : current;
+        });
+      if (smooth) void smoothly("outfit", apply);
+      else apply();
     },
     [busy, checking, inspected, commentPhoto, selected],
   );
@@ -414,8 +438,10 @@ function App() {
     try {
       await remove(item.id);
       const next = await collection();
-      setItems(next);
-      setSelected((curr) => curr.filter((entry) => entry.id !== item.id));
+      void smoothly("clothes", () => {
+        setItems(next);
+        setSelected((curr) => curr.filter((entry) => entry.id !== item.id));
+      });
     } catch (e) {
       setError(e as Error);
     }
@@ -465,7 +491,9 @@ function App() {
       const job = new AbortController();
       controller.current = job;
       const stale = () => job.signal.aborted || controller.current !== job;
-      setPlacementUi('root = Placement("Analyze")');
+      void smoothly("studio", () =>
+        setPlacementUi('root = Placement("Analyze")'),
+      );
 
       try {
         const base = model;
@@ -478,6 +506,8 @@ function App() {
           job.signal,
         );
         if (stale() || !image) return;
+        await decoded(image);
+        if (stale()) return;
 
         const nextGen: GenerationEntry = {
           id: ++generationId.current,
@@ -505,7 +535,7 @@ function App() {
       } catch (e) {
         if (!stale()) {
           if (e instanceof MissingKeys) {
-            setSetup("reconnect");
+            void smoothly("studio", () => setSetup("reconnect"));
           } else {
             setError(e as Error);
           }
@@ -513,7 +543,7 @@ function App() {
       } finally {
         if (controller.current === job) {
           controller.current = null;
-          setPlacementUi("");
+          void smoothly("studio", () => setPlacementUi(""));
         }
       }
     },
@@ -527,7 +557,9 @@ function App() {
       const job = new AbortController();
       controller.current = job;
       const stale = () => job.signal.aborted || controller.current !== job;
-      setPlacementUi('root = Placement("Analyze")');
+      void smoothly("studio", () =>
+        setPlacementUi('root = Placement("Analyze")'),
+      );
 
       try {
         const sent = Date.now();
@@ -539,6 +571,7 @@ function App() {
           job.signal,
           prev,
         );
+        if (!stale() && response.image) await decoded(response.image);
         if (stale()) return;
 
         const updated = [...threads];
@@ -580,7 +613,7 @@ function App() {
       } finally {
         if (controller.current === job) {
           controller.current = null;
-          setPlacementUi("");
+          void smoothly("studio", () => setPlacementUi(""));
         }
       }
     },
@@ -600,10 +633,13 @@ function App() {
       const job = new AbortController();
       controller.current = job;
       const stale = () => job.signal.aborted || controller.current !== job;
-      setPlacementUi('root = Placement("Wear")');
+      void smoothly("studio", () =>
+        setPlacementUi('root = Placement("Wear")'),
+      );
 
       try {
         const image = await remixLook(base, instruction, job.signal);
+        if (!stale()) await decoded(image);
         if (stale()) return;
 
         const nextGen: GenerationEntry = {
@@ -627,7 +663,7 @@ function App() {
       } catch (e) {
         if (!stale()) {
           if (e instanceof MissingKeys) {
-            setSetup("reconnect");
+            void smoothly("studio", () => setSetup("reconnect"));
           } else {
             setError(e as Error);
           }
@@ -635,7 +671,7 @@ function App() {
       } finally {
         if (controller.current === job) {
           controller.current = null;
-          setPlacementUi("");
+          void smoothly("studio", () => setPlacementUi(""));
         }
       }
     },
@@ -666,8 +702,10 @@ function App() {
           return;
         }
         setError(undefined);
-        setCommentThread(threadIdx);
-        setCommentPhoto(img);
+        void smoothly("studio", () => {
+          setCommentThread(threadIdx);
+          setCommentPhoto(img);
+        });
       });
     },
     [busy],
@@ -746,7 +784,7 @@ function App() {
         if (!sources.length) return;
         await save(...sources);
         const next = await collection();
-        setItems(next);
+        void smoothly("clothes", () => setItems(next));
         toast.success(
           `Saved ${sources.length} ${sources.length === 1 ? "piece" : "pieces"} to Clothes`,
         );
@@ -801,7 +839,8 @@ function App() {
 
   // Adaptive footer state
   const showTryOnCta = Boolean(model && selected.length > 0);
-  const showResultCtas = Boolean(model && result && !showTryOnCta);
+  // While busy the footer stays on "Rendering…", so it changes once, with the photo.
+  const showResultCtas = Boolean(model && result && !showTryOnCta && !busy);
   const canUndo = Boolean((preview && stageResult) || stagedHandle);
 
   const shellStyle = useMemo<CSSProperties>(
@@ -971,11 +1010,11 @@ function App() {
                 }
                 onConnected={() => {
                   void refreshKeys();
-                  setSetup("ready");
+                  void smoothly("studio", () => setSetup("ready"));
                 }}
                 onSkip={() => {
                   saveSetupSkipped();
-                  setSetup("ready");
+                  void smoothly("studio", () => setSetup("ready"));
                 }}
               />
             </Suspense>
@@ -1009,7 +1048,10 @@ function App() {
               threads={threads}
               photoRef={photoRef}
               onPreviewChange={setPreview}
-              onSplitModeChange={setSplitMode}
+              onSplitModeChange={(next) => {
+                if (next !== splitMode)
+                  void smoothly("studio", () => setSplitMode(next));
+              }}
               onUploadClick={() => modelInput.current?.click()}
               onClearModel={() => replaceModel("")}
               onDropModel={(input) => void importPhoto(input, true)}
@@ -1026,9 +1068,10 @@ function App() {
               onSubmitComment={(comment) => void runPinComment(comment)}
               onCloseComment={() => {
                 if (busy) cancelRender();
-                else setCommentPhoto(undefined);
-                setCommentThread(undefined);
-                requestAnimationFrame(() => editTrigger.current?.focus());
+                void smoothly("studio", () => {
+                  setCommentPhoto(undefined);
+                  setCommentThread(undefined);
+                }).then(() => editTrigger.current?.focus());
               }}
             />
 
@@ -1054,7 +1097,7 @@ function App() {
               onDropItem={(input) => void importPhoto(input, false)}
               onClearSelection={() => {
                 setError(undefined);
-                setSelected([]);
+                void smoothly("outfit", () => setSelected([]));
               }}
             />
 
@@ -1119,7 +1162,7 @@ function App() {
                         : `Try on ${selected.length} items`}
                   </Button>
                   <p className="vton-footer__note">
-                    {selected.length
+                    {selected.length || busy
                       ? "Sends your photo and clothes to Meta and fal.ai. Charges may apply."
                       : "Drag an item onto your photo or click to select."}
                   </p>
@@ -1200,12 +1243,12 @@ function App() {
             onUseAsModel={() => {
               revision.current++;
               replaceModel(inspected.item.src);
-              setInspected(undefined);
               toast.success("Photo updated from clothes");
             }}
             onSave={async (sources) => {
               await save(...sources);
-              setItems(await collection());
+              const next = await collection();
+              void smoothly("clothes", () => setItems(next));
             }}
           />
         </Suspense>

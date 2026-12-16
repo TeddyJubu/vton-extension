@@ -102,7 +102,7 @@ export function ClothesRail({
   selected: Item[];
   busy: boolean;
   hasModel: boolean;
-  onToggleItem: (item: Item, pressed: boolean) => void;
+  onToggleItem: (item: Item, pressed: boolean, smooth?: boolean) => void;
   onInspectItem: (item: Item) => void;
   onExtractItem: (item: Item) => void;
   onUseAsModel: (item: Item) => void;
@@ -441,7 +441,9 @@ export function ClothesRail({
                   onDragStart={(event) => dragWardrobeItem(event.dataTransfer, item)}
                   pressed={isSelected}
                   disabled={busy}
-                  onPressedChange={(pressed) => onToggleItem(item, pressed)}
+                  onPressedChange={(pressed, { reason }) =>
+                    onToggleItem(item, pressed, reason === "press")
+                  }
                   onDoubleClick={() => onInspectItem(item)}
                 >
                   <img
@@ -450,11 +452,9 @@ export function ClothesRail({
                     alt={`Clothing item ${index + 1}`}
                     draggable={false}
                   />
-                  {isSelected && (
-                    <span className="rail-tile__check" aria-hidden="true">
+                  <span className="rail-tile__check" aria-hidden="true">
                       <Check size={10} strokeWidth={3} />
                     </span>
-                  )}
                 </Toggle>
                 <button
                   type="button"

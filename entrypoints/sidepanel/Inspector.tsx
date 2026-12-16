@@ -425,7 +425,10 @@ export function Inspector({
             <div className="inspector-photo-frame" data-person={person}>
               <img src={item.src} alt="Enlarged wardrobe item" />
               {person === "full" && (
-                <Button className="add-model" onClick={onUseAsModel}>
+                <Button className="add-model" onClick={() => {
+                  close();
+                  onUseAsModel();
+                }}>
                   <UserRound aria-hidden="true" />
                   Add as model
                 </Button>

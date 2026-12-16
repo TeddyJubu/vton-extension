@@ -10,6 +10,7 @@ import { Toggle } from "@ui-sdk/react/toggle";
 import { Moon, Palette, Sun, X } from "lucide-react";
 import { useRef } from "react";
 import { Button } from "../../src/components/ui/button";
+import { smoothHeight } from "../../src/smooth";
 import type { StudioThemeConfig } from "../../src/theme";
 import { ApiSettings } from "./ApiSettings";
 
@@ -42,7 +43,7 @@ export function SettingsSheet({
       }}
     >
       <DialogBackdrop className="sheet-backdrop" />
-      <DialogContent className="settings-sheet" inert={!open} aria-label="Settings">
+      <DialogContent ref={smoothHeight} className="settings-sheet" inert={!open} aria-label="Settings">
         <div className="sheet-grab" aria-hidden="true" />
         <div className="settings-sheet__head">
           <div>

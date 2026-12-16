@@ -188,7 +188,8 @@ a {
     color 180ms var(--spring),
     background-color 180ms var(--spring),
     border-color 180ms var(--spring),
-    box-shadow 180ms var(--spring);
+    box-shadow 180ms var(--spring),
+    opacity 180ms var(--spring);
 }
 
 button:active:not(:disabled) {

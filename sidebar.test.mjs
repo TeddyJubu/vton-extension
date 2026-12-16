@@ -955,3 +955,119 @@ test("Settings drawer switches dark mode with crisp contrast and validates keys 
   await noOverflow(page);
   assert.deepEqual(errors, []);
 });
+
+// ---------------------------------------------------------------------------
+// 6. Motion: every other test runs with reduced motion, so this one keeps it on
+// ---------------------------------------------------------------------------
+test("with motion on, changes blend instead of snapping and quick input is never lost", async (t) => {
+  const { page, errors } = await openSidebar(t, 380, 820, bothKeys);
+  await page.evaluate(() => {
+    globalThis.moves = [];
+    const start = Element.prototype.startViewTransition;
+    Element.prototype.startViewTransition = function (options) {
+      const transition = start.call(this, options);
+      const move = { types: options.types, names: [] };
+      globalThis.moves.push(move);
+      transition.ready.then(
+        () => {
+          move.names = document
+            .getAnimations()
+            .map((animation) => animation.effect.pseudoElement)
+            .filter((name) => name?.startsWith("::view-transition"));
+        },
+        () => {},
+      );
+      return transition;
+    };
+  });
+  const settled = () =>
+    page.waitForFunction(() =>
+      document.getAnimations().every((a) => a.effect.getTiming().iterations === Infinity || a.playState === "finished"),
+    );
+  const moved = async (type, name) => {
+    await page.waitForFunction(
+      ([type, name]) =>
+        globalThis.moves.some((m) => m.types.includes(type) && m.names.some((n) => n.includes(name))),
+      [type, name],
+    );
+    await settled();
+    await page.evaluate(() => { globalThis.moves.length = 0; });
+  };
+
+  await page.getByLabel("Model file").setInputFiles(asFile(await drawnPerson(page, 600, "#7c2d42"), "me.png"));
+  await page.getByAltText("Model photo").waitFor();
+  await moved("studio", "(stage)");
+
+  for (const color of ["#0d9488", "#b91c1c"]) {
+    const count = await page.locator(".rail-tile-wrap").count();
+    await page.getByLabel("Item file").setInputFiles(asFile(await syntheticGarment(page, color), "dress.png"));
+    await page.waitForFunction((n) => document.querySelectorAll(".rail-tile-wrap").length > n, count);
+    await moved("clothes", "match-element");
+  }
+
+  // Two quick presses: the second lands while the first is still moving.
+  for (const index of [1, 2]) {
+    const box = await page.getByRole("button", { name: `Wear item ${index}`, exact: true }).boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await page.waitForTimeout(60);
+  }
+  await page.getByRole("button", { name: "Try on 2 items" }).waitFor();
+  await moved("outfit", "(footer)");
+
+  await page.getByRole("button", { name: "Remove item 1 from try-on" }).click();
+  await page.getByRole("button", { name: "Try it on" }).waitFor();
+  await moved("outfit", "match-element");
+
+  const resultSrc = await syntheticGarment(page, "#2563eb");
+  await page.route("https://api.meta.ai/**", fulfillMuse(wearPlan));
+  await page.route("https://fal.run/**", (route) =>
+    route.fulfill({ contentType: "application/json", body: JSON.stringify({ images: [{ url: resultSrc }] }) }),
+  );
+  await page.getByRole("button", { name: "Try it on" }).click();
+  await page.getByAltText("Edited scene").waitFor();
+  await page.getByRole("button", { name: "Download" }).waitFor();
+  await page.locator(".stage-loading").waitFor({ state: "detached" });
+  await moved("studio", "(stage)");
+
+  // Before/After must stay reversible midway and never dim the stage.
+  const after = page.getByRole("button", { name: "Show edit" });
+  await page.getByRole("button", { name: "Before", exact: true }).click();
+  const dimmest = await page.evaluate(async () => {
+    let least = 1;
+    const end = performance.now() + 500;
+    while (performance.now() < end) {
+      const [a, b] = [...document.querySelectorAll(".stage-photo")].map((img) => +getComputedStyle(img).opacity);
+      least = Math.min(least, 1 - (1 - a) * (1 - b));
+      await new Promise(requestAnimationFrame);
+    }
+    return least;
+  });
+  assert.ok(dimmest > 0.85, `stage dimmed to ${dimmest}`);
+  await after.click();
+  await page.getByAltText("Edited scene").waitFor();
+
+  await page.getByRole("button", { name: "Edit a detail" }).click();
+  await page.locator(".stage-comment-tray").waitFor();
+  await moved("studio", "(tray)");
+  await page.keyboard.press("Escape");
+  await page.locator(".stage-comment-tray").waitFor({ state: "detached" });
+  await page.waitForFunction(() => document.activeElement?.textContent?.includes("Edit a detail"));
+  await settled();
+
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.locator(".settings-sheet:not([data-starting-style])").waitFor();
+  await settled();
+  await page.getByRole("button", { name: "Switch to dark mode" }).click();
+  await moved("theme", "(root)");
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "dark");
+  await page.getByRole("button", { name: "Close settings" }).click();
+  await page.locator(".settings-sheet").waitFor({ state: "detached" });
+
+  const tiles = await page.locator(".rail-tile-wrap").count();
+  await page.getByRole("button", { name: "Remove item 1", exact: true }).click();
+  await page.waitForFunction((n) => document.querySelectorAll(".rail-tile-wrap").length === n - 1, tiles);
+  await moved("clothes", "match-element");
+
+  await noOverflow(page);
+  assert.deepEqual(errors, []);
+});
