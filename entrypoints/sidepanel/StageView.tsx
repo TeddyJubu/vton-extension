@@ -197,7 +197,33 @@ export function StageView({
         ) : (
           <>
             <div className="stage-media">
-              {showSplit ? (
+              {/* Both photos stay mounted, so Before and After crossfade and can be reversed midway. */}
+              {[model, result].map((src, index) => {
+                const after = index === 1;
+                const shown = !showSplit && after === (visiblePhoto !== model);
+                return (
+                  src && (
+                    <img
+                      key={after ? src : "before"}
+                      ref={shown ? photoRef : undefined}
+                      src={src}
+                      alt={shown ? (after ? "Edited scene" : "Model photo") : ""}
+                      aria-hidden={!shown}
+                      className="stage-photo"
+                      decoding="sync"
+                      draggable={false}
+                      data-shown={shown}
+                      data-editable={shown && hasResult && !busy && !commentPhoto}
+                      onClick={() => {
+                        if (hasResult && !busy && !commentPhoto) {
+                          onOpenCommentAtPhoto();
+                        }
+                      }}
+                    />
+                  )
+                );
+              })}
+              {showSplit && (
                 <Suspense
                   fallback={<img src={result} alt="" className="stage-photo" draggable={false} />}
                 >
@@ -210,21 +236,6 @@ export function StageView({
                     after={<img src={result} alt="Edited scene" />}
                   />
                 </Suspense>
-              ) : (
-                <img
-                  key={visiblePhoto === model ? "before" : "after"}
-                  ref={photoRef}
-                  src={visiblePhoto}
-                  alt={preview && result ? "Edited scene" : "Model photo"}
-                  className="stage-photo"
-                  draggable={false}
-                  data-editable={hasResult && !busy && !commentPhoto}
-                  onClick={() => {
-                    if (hasResult && !busy && !commentPhoto) {
-                      onOpenCommentAtPhoto();
-                    }
-                  }}
-                />
               )}
             </div>
 

@@ -35,7 +35,7 @@ export function WardrobeDrawer({
   selected: Item[];
   busy: boolean;
   hasModel: boolean;
-  onToggleItem: (item: Item, pressed: boolean) => void;
+  onToggleItem: (item: Item, pressed: boolean, smooth?: boolean) => void;
   onInspectItem: (item: Item) => void;
   onRemoveItem: (item: Item) => void;
   onAddFile: () => void;
@@ -149,7 +149,9 @@ export function WardrobeDrawer({
                         setDragging(true);
                       }}
                       onDragEnd={() => setDragging(false)}
-                      onPressedChange={(pressed) => onToggleItem(item, pressed)}
+                      onPressedChange={(pressed, { reason }) =>
+                    onToggleItem(item, pressed, reason === "press")
+                  }
                       onDoubleClick={() => onInspectItem(item)}
                     >
                       <img
@@ -157,11 +159,9 @@ export function WardrobeDrawer({
                         alt={`Saved clothing item ${index + 1}`}
                         draggable={false}
                       />
-                      {isSelected && (
-                        <span className="wardrobe-card__check" aria-hidden="true">
+                      <span className="wardrobe-card__check" aria-hidden="true">
                           <Check size={11} strokeWidth={3} />
                         </span>
-                      )}
                     </Toggle>
                     <div className="wardrobe-card__tools">
                       <button
