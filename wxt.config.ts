@@ -3,6 +3,13 @@ import { defineConfig } from "wxt";
 
 export default defineConfig({
   modules: ["@wxt-dev/module-react"],
+  hooks: {
+    "entrypoints:found": (wxt, entries) => {
+      if (wxt.config.mode === "replay") return;
+      const index = entries.findIndex((entry) => entry.name === "offline-replay");
+      if (index !== -1) entries.splice(index, 1);
+    },
+  },
   vite: () => ({ plugins: [tailwindcss()] }),
   manifest: {
     name: "VTON — Fitting Room",

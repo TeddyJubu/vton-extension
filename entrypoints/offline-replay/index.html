@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="connect-src 'self'; img-src 'self' data:; worker-src 'self';">
+    <title>Offline pose replay</title>
+  </head>
+  <body>
+    <main>
+      <h1>Offline pose replay</h1>
+      <button id="start">Start replay</button>
+      <button id="stop" disabled>Stop</button>
+      <p id="status" role="status">Ready to replay a synthetic fixture.</p>
+      <div id="stage" style="width: min(100%, 320px); aspect-ratio: 1 / 2">
+        <canvas id="preview" width="320" height="640" style="width: 100%; height: 100%" role="img" aria-label="Synthetic torso alignment preview"></canvas>
+      </div>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
