@@ -3,7 +3,7 @@ import {
   Mesh, MeshBasicMaterial, OrthographicCamera, PlaneGeometry, Scene, SRGBColorSpace,
   WebGLRenderer,
 } from "three";
-import { createAdaptiveDpr } from "./adaptive-dpr";
+import { createAdaptiveDpr, frameBudgetMs } from "./adaptive-dpr";
 import { frameHeight, frameWidth, type ReplayRenderer } from "./reference";
 
 type TimerExtension = { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number };
@@ -157,7 +157,10 @@ export function createThreeRenderer(
       const cpuMs = performance.now() - started;
       diagnostics.rendererCpuMs.push(cpuMs);
       const before = dpr.ratio;
-      if (dpr.sample(Math.max(cpuMs, gpuMs ?? 0)) !== before) {
+      // GPU queries complete asynchronously. An idle CPU sample between queries
+      // is not evidence that an overloaded GPU has recovered.
+      const canSample = !timer || gpuMs !== undefined || cpuMs > frameBudgetMs;
+      if (canSample && dpr.sample(Math.max(cpuMs, gpuMs ?? 0)) !== before) {
         diagnostics.dpr.push(dpr.ratio);
         sizeDirty = true;
       }

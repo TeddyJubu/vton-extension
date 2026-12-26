@@ -176,10 +176,15 @@ test("adaptive DPR changes only after sustained load and recovers within the nat
   for (let i = 0; i < 64; i++) dpr.sample(20);
   assert.equal(dpr.ratio, 0.75);
   for (let i = 0; i < 44; i++) assert.equal(dpr.sample(3), 0.75);
-  assert.equal(dpr.sample(3), 1);
+  for (let i = 0; i < 12; i++) dpr.sample(3);
+  assert.equal(dpr.ratio, 1);
   for (let i = 0; i < 225; i++) dpr.sample(3);
   assert.equal(dpr.ratio, 2);
   assert.equal(createAdaptiveDpr(0.5).ratio, 0.5);
+
+  const uneven = createAdaptiveDpr(1);
+  for (let i = 0; i < 16; i++) uneven.sample(i % 2 ? 15 : 24);
+  assert.equal(uneven.ratio, 0.75);
 });
 
 const swiftShader = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
