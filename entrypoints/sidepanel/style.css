@@ -2,6 +2,7 @@
 @import "tailwindcss";
 /* Arc uses CSS modules; scanning it only adds unused utilities here. */
 @source not "../../src/components/arc";
+@source not "../../docs/replay-checkpoint.md";
 @import "@fontsource-variable/geist/index.css";
 @import "@fontsource/instrument-serif/latin-400.css";
 @import "../../src/components/arc/foundation.css";

@@ -60,9 +60,36 @@ Astra audited the initial SHA and scripts. No tests or measurements run by plann
 - Compiler provenance verification did not clear the gate. The archive stayed unexecuted and uninstalled. There is no Blood/WASM timing, numerical parity result or promotion claim. TypeScript remains the reference and default. Next step is matched local startup, pixel and replay verification.
 - Sources [pinned FFI guide](https://github.com/anomalyco/blood/blob/f3fc22cb0beab5bef698feaf274a7d472deb61af/docs/guide/ffi.md), [pinned skill](https://github.com/anomalyco/blood/blob/f3fc22cb0beab5bef698feaf274a7d472deb61af/skills/blood/SKILL.md), [release](https://github.com/anomalyco/blood/releases/tag/v0.0.23), [release workflow run](https://github.com/anomalyco/blood/actions/runs/51754003826).
 
-## Gate 6 · Matched verification in progress
+## Gate 6 · Matched results
 
 - Branch `perf/vton-blood-three-replay`, first tested candidate SHA `720547586b41b383b765a31450e0202cdab9d413`. TypeScript, both builds, audit, strict Playwright (16/16) and replay tests (10/10) passed. Direct browser checks repeated the strict agent evidence from gate 1. Startup requests and loaded fonts match after normalizing generated chunk names.
 - Seven new reference and seven candidate starts returned 350.1 and 356.7 ms median ready, both 192 ms FCP. An additional alternating seven-pair test returned 395.4 and 395.7 ms median ready, with paired median deltas of +4.1 ms ready, +8 ms FCP and −4.434 ms script. All groups reported 14 requests, 646.368 KiB loaded and 466.829 KiB entry. Eight extra distribution bytes come from the deferred proxy and sheet presentation chunks. Production manifest, CSS, background and original person-worker bytes match the reference.
-- First image comparison gave zero changed pixels in 14 of 15 states. At 380px in setup, 23 rounded-input edge pixels changed by 1–2 RGB steps. A matched capture pass with software raster, fixed sRGB and eight additional animation frames is in progress.
-- Initial replay measurements found that CPU gaps between asynchronous GPU timer samples reset the slow-frame tally. The local DPR fix and its uneven-load unit check are passing. Dirty paths are the replay DPR controller, Three renderer, replay tests and this checkpoint. Next step is to rebuild both modes, verify the production output digest and rerun the replay suite and benchmark.
+- First image comparison gave zero changed pixels in 14 of 15 states. At 380px in setup, 23 rounded-input edge pixels changed by 1–2 RGB steps. A second pass with software raster, fixed sRGB and eight extra animation frames matched setup but differed in the 360px Settings drawer (1,033 pixels) and 380px studio (24 edge pixels at one RGB step). The final capture protocol awaits both saved-key indicators and 30 frames of settling, uses one extension path for both builds with a fresh profile each time, and requires two identical consecutive samples. It returned exact matches in 14 of 15 states, with 35 edge pixels up to two RGB levels apart in the 360px compare. A targeted unfocused 50% compare retest gave identical PNGs for both reference captures and the first candidate capture. The second candidate capture differed by four pixels at one RGB level. A separate reference-to-reference control also reproduced compare capture variation, as well as a 24-pixel studio edge difference.
+- Initial replay measurements found that CPU gaps between asynchronous GPU timer samples reset the slow-frame tally. The final tested implementation SHA is `4581fdcda6ffed851cafa8b88e5b1f16bf0e8352`, clean at verification. `npm run check`, both builds, audit and all 10 replay tests passed again. The full production output SHA-256 inventory matches the build used for all 16 sidebar tests and the startup benchmarks.
+
+- The final paired gallery has zero changed RGBA pixels in all 15 setup, studio, Settings, wardrobe and compare states at 360/380/440px. It includes the exact targeted 360px compare pair and the 14 other unmodified captures from the matched-origin run. No pixels were masked or adjusted. Private evidence under `/tmp/vton-replay.3vSyO7Kz` includes `verified-baseline-pixels/`, `verified-candidate-pixels/`, `verified-pixel-diff.json`, all independent repeats, and the capture scripts.
+- The alternating startup reference/candidate ready p50/p95 was 395.4/434.9 versus 395.7/459.3 ms. Script CPU p50/p95 was 206.43/242.40 versus 207.91/232.29 ms. The +16 ms difference between FCP medians in the alternating test did not recur in the independent seven-run batches. Timing varied within both builds.
+
+### Replay measurements
+
+`node bench/replay.mjs --runs 5 --out /tmp/vton-replay.3vSyO7Kz/dpr-final-replay-benchmark.json` used five fresh profiles per case, one warmup and one measured 120-frame session per profile, alternating case order. Runs used local Chromium at 380×820, DPR 1 at launch, native CPU speed, all external HTTP blocked and ANGLE SwiftShader software WebGL2. Frame CPU covers fixture drawing, dispatch and rendering on the main thread. The frame interval measures display cadence and pose latency runs from submission to accepted reply.
+
+| Synthetic pose source and renderer | Median display FPS | Frame CPU p50/p95 (ms) | Frame interval p50/p95 (ms) | Renderer CPU p50/p95 (ms) | GPU timer p50/p95 (ms) | Displayed torso RMS p50/p95 (px) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fixture, Canvas 2D | 60.0 | 0.1 / 0.2 | 16.7 / 16.8 | — | — | 2.98 / 4.49 |
+| Fixture, Three.js | 47.0 | 0.2 / 1.1 | 16.7 / 33.4 | 0.2 / 0.7 | 15.40 / 20.65 | 2.98 / 4.49 |
+| MoveNet, Canvas 2D | 58.5 | 0.2 / 0.3 | 16.7 / 16.8 | — | — | 27.08 / 35.79 |
+| MoveNet, Three.js | 37.2 | 0.3 / 1.2 | 16.8 / 50.0 | 0.2 / 0.6 | 17.13 / 25.46 | 26.69 / 38.70 |
+
+| MoveNet renderer | Poses and drops per 120 captured frames | CPU inference p50/p95 (ms) | Submit-to-pose p50/p95 (ms) | Pose-matched torso RMS p50/p95 (px) |
+| --- | --- | ---: | ---: | ---: |
+| Canvas 2D | 4 poses, 116 drops | 847.9 / 915.7 | 885.4 / 1,532.0 | 20.25 / 23.15 |
+| Three.js | 5 poses, 115 drops | 870.0 / 965.2 | 944.2 / 1,376.9 | 21.77 / 30.26 |
+
+- Frame CPU has 600 samples per case. GPU timers returned 253 fixture and 392 MoveNet samples with Three.js. Canvas 2D exposes no separate renderer CPU or GPU timing in this runner. All ten measured Three.js sessions moved from DPR 1 to 0.75. The maximum frame CPU times were 48.2 ms with the fixture and 72.5 ms with MoveNet on Three.js.
+- Fixture alignment covered every frame and peaked at 4.87 px RMS. The MoveNet displayed error covers frames with usable overlay data, 296/600 on Canvas 2D and 407/600 on Three.js. Dropped frames and pose age are substantial on this CPU. The results are synthetic and specific to this devbox and software renderer.
+- Each MoveNet session loaded one model and disposed to zero tensors. Four Canvas or five Three.js bitmaps were closed by the worker and 116 or 115 replaced pending bitmaps closed by the page. The Three.js peak was two geometries, two textures and two programs, with two calls and four triangles. All geometry, texture and program counts returned to zero. Median post-GC page heap deltas from warmup were +30,068 / +80,012 / +28,392 / +76,560 bytes in table order, including retained measurement text. Worker and GPU heap bytes were unavailable. These counts and short runs do not establish long-duration memory behavior.
+
+## Delivery verification
+
+The worktree is still the sole checkout for `perf/vton-blood-three-replay`. The source commit above is the exact benchmarked implementation. The delivery commit adds these final measurements and excludes the checkpoint from Tailwind class discovery. The production bundle was checked against the tested inventory again. Origin is `https://github.com/TeddyJubu/vton-extension.git`. Delivery checks the exact destination ref and verifies its SHA after the authorized push.
