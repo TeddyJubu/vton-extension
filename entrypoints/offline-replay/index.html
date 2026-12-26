@@ -14,13 +14,21 @@
         <option value="fixture">Fixture landmarks</option>
         <option value="movenet">MoveNet worker</option>
       </select>
+      <label for="renderer">Renderer</label>
+      <select id="renderer">
+        <option value="canvas">Canvas 2D</option>
+        <option value="three">Three.js WebGL2</option>
+      </select>
       <button id="start">Start replay</button>
       <button id="stop" disabled>Stop</button>
       <p id="status" role="status">Ready to replay a synthetic fixture.</p>
-      <pre id="metrics" aria-label="Replay measurements"></pre>
       <div id="stage" style="width: min(100%, 320px); aspect-ratio: 1 / 2">
         <canvas id="preview" width="320" height="640" style="width: 100%; height: 100%" role="img" aria-label="Synthetic torso alignment preview"></canvas>
       </div>
+      <details>
+        <summary>Replay measurements</summary>
+        <pre id="metrics" style="white-space: pre-wrap; overflow-wrap: anywhere"></pre>
+      </details>
     </main>
     <script type="module" src="./main.ts"></script>
   </body>

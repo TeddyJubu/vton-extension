@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
 import { createAlignment } from "../src/replay/reference.ts";
+import { createAdaptiveDpr } from "../src/replay/adaptive-dpr.ts";
 import { createPoseStream } from "../src/replay/pose-stream.ts";
 import { letterbox, mapLandmarks } from "../src/replay/pose-protocol.ts";
 
@@ -48,10 +49,12 @@ async function openReplay(t, args = [], init) {
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
   const page = await context.newPage();
   if (init) await page.addInitScript(init);
+  const loaded = [];
+  page.on("request", (request) => loaded.push(request.url()));
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(new URL("/offline-replay.html", worker.url()).href);
-  return { page, requests, errors };
+  return { page, requests, errors, loaded };
 }
 
 test("reference replay is user-started, finite, and restartable offline", async (t) => {
@@ -137,6 +140,7 @@ test("the real persistent worker reloads only between sessions and disposes tens
     assert.equal(stats.failure, "");
     assert.equal(stats.stream.submitted, 120);
     assert.ok(stats.stream.results >= 2);
+    assert.equal(stats.scoredPoses, stats.stream.results);
     assert.ok(stats.stream.drops > 0);
     assert.equal(stats.stream.sent + stats.stream.drops, 120);
     assert.equal(stats.stream.closedOnMain, stats.stream.drops);
@@ -162,4 +166,96 @@ test("worker construction failure switches to the finite TypeScript fixture repl
   assert.match(stats.failure, /Fixture worker construction failure/);
   assert.deepEqual(errors, []);
   assert.deepEqual(requests, []);
+});
+
+test("adaptive DPR changes only after sustained load and recovers within the native cap", () => {
+  const dpr = createAdaptiveDpr(3);
+  assert.equal(dpr.ratio, 2);
+  for (let i = 0; i < 7; i++) assert.equal(dpr.sample(20), 2);
+  assert.equal(dpr.sample(20), 1.75);
+  for (let i = 0; i < 64; i++) dpr.sample(20);
+  assert.equal(dpr.ratio, 0.75);
+  for (let i = 0; i < 44; i++) assert.equal(dpr.sample(3), 0.75);
+  assert.equal(dpr.sample(3), 1);
+  for (let i = 0; i < 225; i++) dpr.sample(3);
+  assert.equal(dpr.ratio, 2);
+  assert.equal(createAdaptiveDpr(0.5).ratio, 0.5);
+});
+
+const swiftShader = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
+
+test("lazy Three.js reuses resources, aligns the fixture, falls back during loss, and restores", async (t) => {
+  const { page, errors, requests, loaded } = await openReplay(t, swiftShader);
+  const threeRequests = () => loaded.filter((url) => /\/three-renderer-[^/]+\.js$/.test(url));
+  const start = page.getByRole("button", { name: "Start replay" });
+  const webgl = page.getByRole("img", { name: "Synthetic torso alignment preview (WebGL2)" });
+  const fallback = page.locator("#preview");
+  assert.equal(await webgl.count(), 0);
+  assert.equal(threeRequests().length, 0);
+  await page.getByLabel("Renderer").selectOption("three");
+  await start.click();
+  await webgl.waitFor();
+  assert.equal(threeRequests().length, 1);
+  const shot = await webgl.screenshot();
+  const pixels = await page.evaluate(async (encoded) => {
+    const image = new Image();
+    image.src = "data:image/png;base64," + encoded;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(image, 0, 0);
+    return [[0.5, 0.38], [0.1, 0.38]].map(([x, y]) => [...ctx.getImageData(Math.floor(x * image.width), Math.floor(y * image.height), 1, 1).data]);
+  }, shot.toString("base64"));
+  assert.ok(pixels[0][2] > pixels[0][0] + 45, `blue overlay at torso center: ${pixels[0]}`);
+  assert.ok(pixels[1][0] >= 220 && pixels[1][2] >= 220, `fixture background outside overlay: ${pixels[1]}`);
+  await webgl.evaluate((canvas) => {
+    window.loseReplayContext = canvas.getContext("webgl2").getExtension("WEBGL_lose_context");
+    window.loseReplayContext.loseContext();
+  });
+  await fallback.waitFor();
+  // Allow several animation frames to exercise the Canvas 2D render path.
+  await page.evaluate(() => new Promise((done) => {
+    let frames = 0;
+    function wait() {
+      if (++frames === 5) done();
+      else requestAnimationFrame(wait);
+    }
+    requestAnimationFrame(wait);
+  }));
+  await page.evaluate(() => window.loseReplayContext.restoreContext());
+  await webgl.waitFor();
+  await page.getByText("Completed 120 frames.", { exact: true }).waitFor();
+  const metrics = JSON.parse(await page.locator("#metrics").textContent());
+  assert.equal(metrics.renderFailure, "");
+  assert.deepEqual(metrics.graphics.peak, { geometries: 2, textures: 2, programs: 2, calls: 2, triangles: 4 });
+  assert.deepEqual(metrics.graphics.afterDispose, { geometries: 0, textures: 0, programs: 0 });
+  assert.equal(metrics.graphics.contextLosses, 1);
+  assert.equal(metrics.graphics.restorations, 1);
+  assert.ok(metrics.graphics.canvasFrames >= 2);
+  assert.equal(metrics.alignmentPx.length, 120);
+  assert.ok(Math.max(...metrics.alignmentPx) < 5);
+  assert.equal(await webgl.count(), 0);
+
+  await start.click();
+  await webgl.waitFor();
+  await page.getByRole("button", { name: "Stop" }).click();
+  assert.equal(await webgl.count(), 0);
+  assert.equal(JSON.parse(await page.locator("#metrics").textContent()).graphics.afterDispose.textures, 0);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(requests, []);
+});
+
+test("WebGL2 initialization failure leaves a working Canvas 2D renderer", async (t) => {
+  const { page, errors, requests } = await openReplay(t, ["--disable-webgl"]);
+  await page.getByLabel("Renderer").selectOption("three");
+  await page.getByRole("button", { name: "Start replay" }).click();
+  await page.getByText("WebGL2 unavailable. Using Canvas 2D.").waitFor();
+  await page.getByText("Completed 120 frames.", { exact: true }).waitFor();
+  const metrics = JSON.parse(await page.locator("#metrics").textContent());
+  assert.match(metrics.renderFailure, /WebGL2 is unavailable/);
+  assert.equal(metrics.alignmentPx.length, 120);
+  assert.deepEqual(requests, []);
+  assert.deepEqual(errors, []);
 });

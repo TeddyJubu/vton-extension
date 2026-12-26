@@ -34,6 +34,7 @@
     "motion": "^15.0.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "three": "0.188.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -43,6 +44,7 @@
     "@types/matter-js": "^0.20.2",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "@types/three": "0.188.0",
     "@wxt-dev/module-react": "^1.2.2",
     "playwright": "^1.66.0",
     "prettier": "^3.10.2",

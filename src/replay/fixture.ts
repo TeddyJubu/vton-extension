@@ -11,6 +11,23 @@ const bones = [
   [11, 13], [13, 15], [12, 14], [14, 16],
 ] as const;
 
+const overlayJoints = [6, 5, 12, 11] as const;
+
+function shift(sequence: number) {
+  return Math.round(24 * Math.sin(sequence * Math.PI / 30));
+}
+
+// Root mean square Euclidean error across the four fixture anchors, in source pixels.
+export function alignmentError(vertices: Float32Array, sequence: number) {
+  const xShift = shift(sequence);
+  let squared = 0;
+  for (const [corner, joint] of overlayJoints.entries()) {
+    const [x, y] = joints[joint];
+    squared += (vertices[corner * 2]! - x - xShift) ** 2 + (vertices[corner * 2 + 1]! - y) ** 2;
+  }
+  return Math.sqrt(squared / overlayJoints.length);
+}
+
 export function createFixture() {
   const source = document.createElement("canvas");
   source.width = frameWidth;
@@ -18,17 +35,16 @@ export function createFixture() {
   const context = source.getContext("2d");
   if (!context) throw new Error("Fixture canvas is unavailable");
   const pose = new Float32Array(landmarkCount * 3);
-  const order = [6, 5, 12, 11] as const;
   const truth = new Float32Array(8);
 
   const draw = (sequence: number) => {
-    const xShift = Math.round(24 * Math.sin(sequence * Math.PI / 30));
+    const xShift = shift(sequence);
     for (const [i, [x, y]] of joints.entries()) {
       pose[i * 3] = x + xShift;
       pose[i * 3 + 1] = y;
       pose[i * 3 + 2] = 1;
     }
-    for (const [corner, joint] of order.entries()) {
+    for (const [corner, joint] of overlayJoints.entries()) {
       truth[corner * 2] = pose[joint * 3]!;
       truth[corner * 2 + 1] = pose[joint * 3 + 1]!;
     }
