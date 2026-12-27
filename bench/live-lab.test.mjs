@@ -53,7 +53,7 @@ test("generated human photo + garment: actual WebGPU, one accepted pose, visible
   await page.getByRole("button",{name:"Start photo/video test"}).click();
   const gpu=await complete(page);
   assert.equal(gpu.actualBackend,"webgpu");assert.equal(gpu.validTorsoPoses,1);assert.equal(gpu.acceptedPoses,1);
-  assert.equal(gpu.renderer,"Three.js WebGL2");assert.equal(gpu.released.tensors,0);assert.equal(gpu.error,null);
+  assert.equal(gpu.renderer,"Three.js WebGL2");assert.equal(gpu.meshTriangles,288);assert.ok(gpu.meshUpdates>=1);assert.ok(gpu.articulatedUpdates>=1);assert.equal(gpu.released.tensors,0);assert.equal(gpu.error,null);
   if(process.env.VTON_LAB_SCREENSHOT)await page.screenshot({path:process.env.VTON_LAB_SCREENSHOT});
   await page.getByRole("button",{name:"Stop & release"}).click();await page.waitForFunction(()=>!document.querySelector("#start").disabled);
   await page.locator("#backend").selectOption("cpu");await page.locator("#renderer").selectOption("canvas");
@@ -66,7 +66,9 @@ test("local motion video: finite unique presentation frames, no provider request
   await page.getByRole("button",{name:"Start photo/video test"}).click();await page.waitForFunction(()=>document.querySelector("#status").textContent.startsWith("Video finished"),{timeout:30000});
   const result=await metrics(page);console.log("VIDEO",JSON.stringify(result));
   assert.equal(result.actualBackend,"webgpu");assert.ok(result.captureFrames>=90&&result.captureFrames<=160);assert.ok(result.acceptedPoses>=70);assert.ok(result.validTorsoPoses>=60);
-  assert.equal(result.complete,true);assert.equal(result.released.tensors,0);assert.equal(result.error,null);assert.deepEqual(requests,[]);assert.deepEqual(errors,[]);
+  assert.equal(result.complete,true);assert.ok(result.meshUpdates>=60);assert.ok(result.articulatedUpdates>=60);
+  const green=await page.locator("#source").evaluate(c=>{const d=c.getContext("2d").getImageData(0,0,c.width,c.height).data;let n=0;for(let i=0;i<d.length;i+=4)if(d[i+1]>d[i]+8&&d[i+1]>d[i+2]+8)n++;return n;});
+  assert.ok(green>1000,"local video must retain the actual garment in final preview");assert.equal(result.released.tensors,0);assert.equal(result.error,null);assert.deepEqual(requests,[]);assert.deepEqual(errors,[]);
 });
 test("camera is never requested on load, explicit button requests video-only, stop releases all fake tracks",{skip:!garment},async t=>{
   const {page,requests,errors}=await open(t,()=>{
