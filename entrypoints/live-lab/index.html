@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; worker-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'"><title>VTON | Local tracking lab</title></head>
+<body><main>
+<header><span class="kicker">VTON / EXPERIMENTAL</span><h1>Live fitting lab</h1><p>See how a garment follows a body. All tracking runs locally; no paid renders, upload or recording.</p></header>
+<div class="layout">
+<section class="controls">
+<h2>1 · Choose test inputs</h2>
+<label for="person">Person photo or video</label><input id="person" type="file" accept="image/png,image/jpeg,image/webp,video/mp4,video/webm">
+<label for="garment">Garment (white background or transparent PNG)</label><input id="garment" type="file" accept="image/png,image/jpeg,image/webp">
+<label class="check"><input id="remove-white" type="checkbox" checked> Remove edge-connected white background</label>
+<h2>2 · Choose tracking</h2><label for="backend">Pose engine</label><select id="backend"><option value="webgpu">WebGPU (recommended)</option><option value="cpu">CPU reference</option><option value="webgl">WebGL experimental</option></select>
+<label for="renderer">Garment renderer</label><select id="renderer"><option value="three">Three.js WebGL2</option><option value="canvas">Canvas 2D</option></select>
+<label class="check"><input id="show-landmarks" type="checkbox" checked> Show body landmarks</label>
+<label for="opacity">Garment opacity</label><input type="range" id="opacity" min="0" max="100" value="78">
+<button id="start">Start photo/video test</button><button id="camera" class="secondary">Start camera (video only)</button><button id="stop" class="secondary" disabled>Stop & release</button>
+<p class="note">Camera only starts when you press its button and grant browser permission. Stop, switching tabs or closing the page releases it. Use a front-facing adult with shoulders and hips visible. This is a coarse overlay, not a physical fit or fabric simulation.</p>
+</section>
+<section class="results"><div id="status" role="status" aria-live="polite">Ready · choose a photo/video and garment.</div><div class="metrics"><div><span>Display FPS</span><strong id="fps">—</strong></div><div><span>Fresh poses/s</span><strong id="rate">—</strong></div><div><span>Median pose latency</span><strong id="latency">—</strong></div><div><span>Actual backend</span><strong id="actual">—</strong></div><div><span>Source FPS</span><strong id="source-fps">—</strong></div><div><span>Valid torso poses</span><strong id="valid-rate">—</strong></div></div><div id="stage"><canvas id="source" width="320" height="640"></canvas><canvas id="overlay" class="garment-layer" width="320" height="640"></canvas><canvas id="landmarks" width="320" height="640"></canvas></div><details open><summary>Session measurements</summary><pre id="metrics">No session yet.</pre></details>
+</section></div></main><script type="module" src="./main.ts"></script></body></html>

@@ -6,8 +6,9 @@ export default defineConfig({
   hooks: {
     "entrypoints:found": (wxt, entries) => {
       if (wxt.config.mode === "replay") return;
-      const index = entries.findIndex((entry) => entry.name === "offline-replay");
-      if (index !== -1) entries.splice(index, 1);
+      for (let i = entries.length - 1; i >= 0; i--) {
+        if (["offline-replay", "live-lab"].includes(entries[i]!.name)) entries.splice(i, 1);
+      }
     },
   },
   vite: () => ({ plugins: [tailwindcss()] }),

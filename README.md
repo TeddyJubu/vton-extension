@@ -57,6 +57,9 @@ Packet images are locally normalized JPEGs in extension IndexedDB. The original 
 
 ## Development and verification
 
+Experimental, default-off local AR tracking lab: [setup, privacy and measured results](docs/live-tracking-lab.md).
+
+
 Run these commands from `extension/`:
 
 ```sh
