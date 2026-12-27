@@ -6,7 +6,7 @@ import { chromium } from "playwright";
 import { createAlignment } from "../src/replay/reference.ts";
 import { createAdaptiveDpr } from "../src/replay/adaptive-dpr.ts";
 import { createPoseStream } from "../src/replay/pose-stream.ts";
-import { letterbox, mapLandmarks } from "../src/replay/pose-protocol.ts";
+import { letterbox, mapLandmarks, parsePoseBackend } from "../src/replay/pose-protocol.ts";
 
 const production = resolve(".output/chrome-mv3");
 const replay = resolve(".output/chrome-mv3-replay");
@@ -263,4 +263,24 @@ test("WebGL2 initialization failure leaves a working Canvas 2D renderer", async 
   assert.equal(metrics.alignmentPx.length, 120);
   assert.deepEqual(requests, []);
   assert.deepEqual(errors, []);
+});
+
+test("GPU selection is opt-in and an unavailable WebGL backend falls back to CPU", async (t) => {
+  assert.equal(parsePoseBackend(null), "cpu");
+  assert.equal(parsePoseBackend("unknown"), "cpu");
+  assert.equal(parsePoseBackend("webgpu"), "webgpu");
+  const {page, requests, errors} = await openReplay(t, ["--disable-webgl", "--disable-gpu", "--disable-software-rasterizer"]);
+  const u = new URL(page.url()); u.searchParams.set("backend", "webgl");
+  await page.goto(u.href);
+  await page.getByLabel("Pose source").selectOption("movenet");
+  await page.getByRole("button",{name:"Start replay"}).click();
+  await page.getByText("Completed 120 frames.",{exact:true}).waitFor();
+  const m=JSON.parse(await page.locator("#metrics").textContent());
+  assert.equal(m.failure,"");
+  assert.equal(m.requestedBackend,"webgl");
+  assert.ok(m.poses.length>0);
+  assert.ok(m.poses.every(p=>p.backend==="cpu" && p.fallbackReason));
+  assert.equal(m.released.tensors,0);
+  assert.deepEqual(requests,[]);
+  assert.deepEqual(errors,[]);
 });

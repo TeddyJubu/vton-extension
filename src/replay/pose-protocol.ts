@@ -21,11 +21,17 @@ export function mapLandmarks(raw: Float32Array, width: number, height: number): 
   return source;
 }
 
+export type PoseBackend = "cpu" | "webgl" | "webgpu";
+
+export function parsePoseBackend(value: string | null): PoseBackend {
+  return value === "webgl" || value === "webgpu" ? value : "cpu";
+}
+
 export type PoseRequest =
-  | { type: "frame"; sequence: number; bitmap: ImageBitmap }
+  | { type: "frame"; sequence: number; bitmap: ImageBitmap; backend?: PoseBackend }
   | { type: "dispose" };
 
 export type PoseReply =
-  | { type: "pose"; sequence: number; landmarks: Landmarks; inferenceMs: number; tensors: number }
+  | { type: "pose"; sequence: number; landmarks: Landmarks; inferenceMs: number; tensors: number; backend?: PoseBackend; hardware?: string; fallbackReason?: string; initializationMs?: number }
   | { type: "error"; message: string }
   | { type: "disposed"; modelLoads: number; closedBitmaps: number; tensors: number };

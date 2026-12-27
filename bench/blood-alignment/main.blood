@@ -1,0 +1,14 @@
+// Research kernel only: eight already validated torso coordinate targets.
+// Input/output views must be disjoint; the host retains confidence gating.
+@export("vton_smooth")
+pub fn smooth(target: [f32], mut vertices: [f32], initialized: u32, alpha: f64) -> u32 {
+    if target.len() != 8 || vertices.len() != 8 {
+        return 0
+    }
+    for i in 0..8 {
+        let next = target[i].to_f64()
+        let prior = vertices[i].to_f64()
+        vertices[i] = if initialized == 0 { target[i] } else { (prior + alpha * (next - prior)).to_f32() }
+    }
+    1
+}

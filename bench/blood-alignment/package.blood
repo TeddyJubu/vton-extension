@@ -1,0 +1,5 @@
+Package {
+    name: "vton_alignment"
+    caps: []
+    ffi: Ffi { symbols: ["vton_smooth"] }
+}

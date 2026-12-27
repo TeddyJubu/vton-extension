@@ -1,3 +1,4 @@
+import { parsePoseBackend } from "../../src/replay/pose-protocol";
 import { alignmentError, createFixture } from "../../src/replay/fixture";
 import { createAlignment, createCanvasRenderer, frameCount, frameHeight, frameWidth, type ReplayRenderer } from "../../src/replay/reference";
 
@@ -25,6 +26,12 @@ start.onclick = async () => {
   let previousFrame: number | undefined;
   let scoredPoses = 0;
   const streaming = poseSource.value === "movenet";
+  const query = new URLSearchParams(location.search);
+  const requestedBackend = parsePoseBackend(query.get("backend"));
+  const parity = query.get("parity") === "1";
+  const poses: { sequence: number; landmarks: number[]; backend?: string; hardware?: string; fallbackReason?: string; initializationMs?: number; latencyMs: number; acceptedAt: number }[] = [];
+  let captureStarted = 0;
+  let captureEnded = 0;
   const latencies: number[] = [];
   const inference: number[] = [];
   const tensors: number[] = [];
@@ -59,11 +66,12 @@ start.onclick = async () => {
       frames: frame, cpuMs, frameIntervals, alignmentPx, poseAlignmentPx, scoredPoses,
       graphics: graphics?.diagnostics, renderFailure,
       inference, latencies, tensors, stream: stream?.stats, released, failure,
+      requestedBackend, poses, captureElapsedMs: Math.max(0, captureEnded - captureStarted),
     });
     start.disabled = false;
     poseSource.disabled = false;
     rendererChoice.disabled = false;
-    status.textContent = frame === frameCount ? `Completed ${frame} frames.` : "Replay stopped.";
+    status.textContent = frame === (parity && streaming ? 12 : frameCount) ? `Completed ${frame} frames.` : "Replay stopped.";
   };
 
   if (rendererChoice.value === "three") {
@@ -86,6 +94,7 @@ start.onclick = async () => {
       transferContext = transfer.getContext("2d");
       if (!transferContext) throw new Error("Offscreen canvas is unavailable");
       stream = createPoseStream((result, latency) => {
+        poses.push({ sequence: result.sequence, landmarks: [...result.landmarks], backend: result.backend, hardware: result.hardware, fallbackReason: result.fallbackReason, initializationMs: result.initializationMs, latencyMs: latency, acceptedAt: performance.now() - captureStarted });
         poseReady = alignment.update(result.landmarks);
         if (result.landmarks.length === 51 && result.landmarks.every(Number.isFinite)) scoredPoses++;
         if (poseReady) poseAlignmentPx.push(alignmentError(alignment.vertices, result.sequence));
@@ -95,28 +104,31 @@ start.onclick = async () => {
       }, (message) => {
         failure = message;
         status.textContent = "MoveNet failed. Replaying fixture landmarks.";
-      });
+      }, undefined, requestedBackend);
     } catch (error) {
       failure = String(error);
       status.textContent = "MoveNet unavailable. Replaying fixture landmarks.";
     }
   }
 
-  const finishBy = performance.now() + 10000;
+  const totalFrames = parity && streaming ? 12 : frameCount;
+  const finishBy = performance.now() + (parity ? 60000 : 10000);
+  captureStarted = performance.now();
   function draw(timestamp: number) {
-    const measuring = frame < frameCount;
+    const measuring = frame < totalFrames && (!parity || !stream?.busy);
     const started = performance.now();
     if (measuring && previousFrame !== undefined) frameIntervals.push(timestamp - previousFrame);
     previousFrame = timestamp;
-    if (frame < frameCount) {
-      const { pose } = fixture.draw(frame);
+    if (measuring) {
+      captureEnded = performance.now();
+      const { pose } = fixture.draw(parity ? frame * 10 : frame);
       if (stream && !failure && transferContext && transfer) {
         transferContext.drawImage(fixture.source, 0, 0);
-        stream.submit(frame, transfer.transferToImageBitmap());
+        stream.submit(parity ? frame * 10 : frame, transfer.transferToImageBitmap());
       } else {
         poseReady = alignment.update(pose);
       }
-      if (poseReady) alignmentPx.push(alignmentError(alignment.vertices, frame));
+      if (poseReady) alignmentPx.push(alignmentError(alignment.vertices, parity ? frame * 10 : frame));
       frame++;
     }
     const vertices = poseReady ? alignment.vertices : undefined;
@@ -131,8 +143,8 @@ start.onclick = async () => {
       renderer.draw(fixture.source, vertices);
     }
     if (measuring) cpuMs.push(performance.now() - started);
-    if (frame === frameCount && (!stream?.busy || performance.now() >= finishBy)) {
-      if (stream?.busy) failure = "Timed out waiting for the final pose";
+    if ((frame === totalFrames && !stream?.busy) || performance.now() >= finishBy) {
+      if (frame !== totalFrames || stream?.busy) failure = "Timed out waiting for the final pose";
       void endReplay?.();
     } else {
       scheduled = requestAnimationFrame(draw);

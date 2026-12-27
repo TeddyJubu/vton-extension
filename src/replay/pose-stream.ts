@@ -1,4 +1,4 @@
-import type { PoseReply, PoseRequest } from "./pose-protocol";
+import type { PoseBackend, PoseReply, PoseRequest } from "./pose-protocol";
 
 type PoseResult = Extract<PoseReply, { type: "pose" }>;
 type Released = Extract<PoseReply, { type: "disposed" }>;
@@ -8,6 +8,7 @@ export function createPoseStream(
   onPose: (pose: PoseResult, latencyMs: number) => void,
   onFailure: (message: string) => void,
   worker = new Worker(new URL("./pose-stream.worker.ts", import.meta.url), { type: "module" }),
+  backend: PoseBackend = "cpu",
 ) {
   const stats = { submitted: 0, sent: 0, results: 0, drops: 0, stale: 0, closedOnMain: 0 };
   let pending: Frame | undefined;
@@ -66,7 +67,7 @@ export function createPoseStream(
     pending = undefined;
     active = { sequence, captured };
     try {
-      send({ type: "frame", bitmap, sequence }, [bitmap]);
+      send({ type: "frame", bitmap, sequence, ...(backend === "cpu" ? {} : { backend }) }, [bitmap]);
       stats.sent++;
     } catch (error) {
       close(bitmap);
